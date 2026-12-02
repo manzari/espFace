@@ -1,0 +1,72 @@
+"""Fixtures for Home Assistant tests: every connection goes to an in-memory FakeDevice."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Generator
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.espface.const import DOMAIN
+from tests.fakes import FakeDevice
+
+HOST = "192.168.1.50"
+DEVICE_ID = "a1b2c3"
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
+    return
+
+
+@pytest.fixture
+def device() -> FakeDevice:
+    return FakeDevice()
+
+
+@pytest.fixture(autouse=True)
+def fake_network(device: FakeDevice) -> Generator[FakeDevice]:
+    """Route both the config flow and the runtime client to the fake; fast reconnects and settle."""
+    make = lambda *_: device.transport()  # noqa: E731
+    with (
+        patch("custom_components.espface.device.create_transport", side_effect=make),
+        patch("custom_components.espface.config_flow.create_transport", side_effect=make),
+        patch("custom_components.espface.client.session.backoff_delay", return_value=0.02),
+        patch("custom_components.espface.client.session.PAGE_ALL_SETTLE", 0.05),
+        patch("custom_components.espface.device.SETUP_TIMEOUT", 1.0),
+    ):
+        yield device
+
+
+def make_entry(token: str | None = None, **data: Any) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=DEVICE_ID,
+        title="Fake boiler",
+        data={"host": HOST, "port": 80, "id": DEVICE_ID, "name": "Fake boiler", "token": token, **data},
+    )
+
+
+async def setup_entry(hass: HomeAssistant, token: str | None = None) -> MockConfigEntry:
+    entry = make_entry(token)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await settle(hass)
+    return entry
+
+
+async def settle(hass: HomeAssistant) -> None:
+    for _ in range(3):
+        await asyncio.sleep(0)
+        await hass.async_block_till_done()
+
+
+async def until(hass: HomeAssistant, cond: Callable[[], bool], timeout: float = 3.0) -> None:
+    async with asyncio.timeout(timeout):
+        while not cond():
+            await asyncio.sleep(0.01)
+            await hass.async_block_till_done()

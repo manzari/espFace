@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-espFace is a monorepo. An ESP32 sketch describes a control UI with the Arduino library (`firmware/`). Three clients draw it over one JSON protocol (`protocol/PROTOCOL.md`): the Preact web renderer (`web/`), the Flutter app (`apps/mobile/`), and a Node fake device (`tools/fake-device/`). The fake device is the reference device-side implementation that every client test runs against. Design rationale: `docs/PLAN.md`. Release steps: `docs/RELEASE.md`.
+espFace is a monorepo. An ESP32 sketch describes a control UI with the Arduino library (`firmware/`). Three clients draw it over one JSON protocol (`protocol/PROTOCOL.md`): the Preact web renderer (`web/`), the Flutter app (`apps/mobile/`), and a Node fake device (`tools/fake-device/`). The fake device is the reference device-side implementation that every client test runs against. A Home Assistant custom integration (`integrations/homeassistant/`) is a further client: it maps widgets to entities instead of drawing them. Design rationale: `docs/PLAN.md`. Release steps: `docs/RELEASE.md`.
 
 ## Commands (everything runs in Docker; install nothing on the host)
 
@@ -14,7 +14,7 @@ Run these from the repository root unless a line says otherwise.
 # protocol schema + vectors
 docker run --rm -v "$PWD":/w -w /w/protocol node:22-alpine sh -c "npm ci && npm test"
 
-# fake device on ws://localhost:18080/ws (host 8080 is often taken); knobs: --drop-every N --latency ms --slow-ui --huge-ui --max-clients N --flaky-auth
+# fake device on ws://localhost:18080/ws (host 8080 is often taken); knobs: --drop-every N --latency ms --slow-ui --huge-ui --max-clients N --flaky-auth --no-page-all
 docker build -f docker/fake-device.Dockerfile -t espface-fake . && docker run --rm -p 18080:8080 espface-fake --pin=1234
 
 # firmware: native unit tests (ASAN), then the ESP32 example x board matrix + footprint.md
@@ -39,6 +39,9 @@ scripts/flutter.sh test test/codec_test.dart --plain-name "name"   # single test
 ESPFACE_FAKE_WS=ws://host.docker.internal:18080/ws scripts/flutter.sh test test/integration/fake_device_test.dart
 FLUTTER_CMD=dart scripts/flutter.sh format lib test
 scripts/flutter.sh build apk --debug
+
+# Home Assistant integration: all = ruff, client unit tests, HA tests, client against fake-device containers
+integrations/homeassistant/scripts/test.sh [all|lint|unit|ha|fake|hassfest] [pytest args]
 
 # docs site (VitePress; regenerates the API reference from firmware headers first)
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/w -w /w/docs/site node:22-alpine sh -c "npm ci && npm run build"
@@ -68,6 +71,7 @@ Notes on testing:
 3. Web: component in `src/widgets/` plus the registry in `src/widgets/index.tsx`.
 4. Mobile: widget plus `lib/features/render/widgets/registry.dart`.
 5. Fake device: `src/demo-ui.mjs`.
+6. Home Assistant: `custom_components/espface/client/` (codec, models) and the widget-to-entity mapping in `entity.py` (`widget_spec`).
 
 Additions within v1 are fine because of the ignore-unknown rule. Removing or retyping anything requires protocol v2 and a new `/r/2/` path.
 
@@ -95,6 +99,7 @@ Firmware constraints:
 **Clients mirror each other.**
 - Structure: web `session.ts`/`store.ts`/`transport/ws.ts` correspond to mobile `core/session`, `features/render/ui_store.dart`, and `core/transport/`. Both use a hello → auth → time state machine, the same jittered backoff (500 ms × 2ⁿ, ±25 %, capped at 30 s), and the same buffer bounds.
 - Mobile transport mirrors firmware: `ble_framer.dart` mirrors firmware `BleFramer.h`, and `line_framer.dart` mirrors `LineFramer.h`. Keep each pair behaviourally identical.
+- Home Assistant: `custom_components/espface/client/session.py` follows web `session.ts` (same state machine and backoff). Nothing under `client/` imports `homeassistant`; a test enforces it. It sends `client:"hub"` and `{"t":"page","all":true}`, and never answers a `dlg`.
 - Icons: `web/src/icons.json` is the shared icon subset. `npm run icons` regenerates `src/icons-paths.ts`, and `web/test/icons.test.ts` checks that mobile `lib/features/render/icons.dart` maps exactly the same names.
 
 **Generated, committed files** (regenerate them; do not hand-edit):
@@ -109,8 +114,8 @@ The docs build also generates gitignored files: `reference/*.md` from `Face.h`, 
 
 ## Versioning and conventions
 
-- All component versions move in lockstep and **never contain the digit 4** (0.3.0 → 0.5.0, 1.3.x → 1.5.0; Android versionCodes too). `tools/release/check-versions.sh [vX.Y.Z]` checks `firmware/library.properties`, `library.json`, `ESPFACE_LIB_VERSION` in `Platform.h`, and `web/`, `tools/fake-device/`, `docs/site/` `package.json`. Tag `v*` triggers `.forgejo/workflows/release.yml`.
+- All component versions move in lockstep and **never contain the digit 4** (0.3.0 → 0.5.0, 1.3.x → 1.5.0; Android versionCodes too). `tools/release/check-versions.sh [vX.Y.Z]` checks `firmware/library.properties`, `library.json`, `ESPFACE_LIB_VERSION` in `Platform.h`, `web/`, `tools/fake-device/`, `docs/site/` `package.json`, and the Home Assistant `manifest.json`. Tag `v*` triggers `.forgejo/workflows/release.yml`.
 - CI is Forgejo Actions (`.forgejo/workflows/ci.yml`). Releases are cut from the monorepo; `tools/release/split-library.sh` exports `firmware/` as the standalone Arduino library.
-- Commit subjects use the form `<component>: <summary>`. Components: `firmware`, `web`, `app`/`mobile`, `docs`, `promo`, `fake-device`, `ci`, `release`.
+- Commit subjects use the form `<component>: <summary>`. Components: `firmware`, `web`, `app`/`mobile`, `docs`, `promo`, `fake-device`, `ha`, `ci`, `release`.
 - Dependencies are pinned to exact versions. Mobile stays FOSS-only. For example, `flutter_blue_plus` is pinned at 1.36.8 (the last BSD release), and `usb_serial` is vendored under `third_party/` with a Gradle 9 build file.
 - `CHANGELOG.md` (Keep a Changelog) at the root, plus `firmware/CHANGELOG.md` for the library registries.

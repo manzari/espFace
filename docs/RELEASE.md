@@ -25,7 +25,8 @@ Legend: **[account]** needs the user's credentials, **[decision]** needs a decis
 
 1. Bump the version everywhere: `firmware/library.properties`, `firmware/library.json`,
    `firmware/src/core/Platform.h` (`ESPFACE_LIB_VERSION`), `web/package.json`, `tools/fake-device/package.json`,
-   `docs/site/package.json` (the app version in `apps/mobile/pubspec.yaml` follows `apps/mobile/RELEASE.md`).
+   `docs/site/package.json`, `integrations/homeassistant/custom_components/espface/manifest.json` (the app version
+   in `apps/mobile/pubspec.yaml` follows `apps/mobile/RELEASE.md`).
 2. Add the `## [x.y.z] - date` section to `CHANGELOG.md` and `firmware/CHANGELOG.md`.
 3. Check locally:
    ```

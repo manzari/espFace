@@ -104,6 +104,30 @@ jobs:
       - uses: actions/checkout@v4
       - run: cd web && npm ci && npm run build && npm run freeze
 
+  # Home Assistant integration: ruff, client unit tests, HA tests (pytest-homeassistant-custom-component), client against fake devices.
+  ha:
+    runs-on: docker
+    container: python:3.14.10-slim-trixie
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pip install -r integrations/homeassistant/requirements-test.txt
+      - run: |
+          cd tools/fake-device && npm ci --omit=dev
+          (node src/index.mjs --port=18090 --no-sim --pin=1234 > /tmp/fake.log 2>&1 &)
+          (node src/index.mjs --port=18091 --pin=1234 --drop-every 8 > /tmp/fake-drop.log 2>&1 &)
+          (node src/index.mjs --port=18092 --no-sim --max-clients 1 > /tmp/fake-busy.log 2>&1 &)
+          (node src/index.mjs --port=18093 --no-sim --pin=1234 --flaky-auth > /tmp/fake-flaky.log 2>&1 &)
+          (node src/index.mjs --port=18094 --no-sim --no-page-all > /tmp/fake-legacy.log 2>&1 &)
+      - run: cd integrations/homeassistant && ruff check --no-cache . && ruff format --no-cache --check .
+      - run: cd integrations/homeassistant && pytest -p no:homeassistant tests/client
+      - run: cd integrations/homeassistant && pytest tests/ha
+      - run: |
+          cd integrations/homeassistant && ESPFACE_FAKE_WS=ws://localhost:18090/ws ESPFACE_FAKE_WS_DROP=ws://localhost:18091/ws \
+            ESPFACE_FAKE_WS_BUSY=ws://localhost:18092/ws ESPFACE_FAKE_WS_FLAKY=ws://localhost:18093/ws \
+            ESPFACE_FAKE_WS_LEGACY=ws://localhost:18094/ws pytest -p no:homeassistant tests/fake_device
+
   docs:
     runs-on: docker
     container: node:22-alpine

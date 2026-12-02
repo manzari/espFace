@@ -1,0 +1,12 @@
+{
+  "domain": "espface",
+  "name": "espFace",
+  "codeowners": ["@manzari"],
+  "config_flow": true,
+  "documentation": "https://espface.manzari.dev/docs/guide/home-assistant",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://git.hauptstadt.monster/manzari/espFace/issues",
+  "version": "1.0.0",
+  "zeroconf": ["_espface._tcp.local."]
+}

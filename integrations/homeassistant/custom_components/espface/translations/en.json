@@ -1,0 +1,110 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Add an espFace device",
+        "description": "Enter the address of the device. It serves its UI at ws://host:port/ws.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "IP address or host name of the device, for example 192.168.1.50 or boiler.local.",
+          "port": "HTTP port of the device, 80 unless the sketch changed it."
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "Add {name}",
+        "description": "Add the espFace device {name} at {host}?"
+      },
+      "pin": {
+        "title": "Enter the PIN",
+        "description": "{name} is protected by a PIN. Home Assistant uses it once to get a session token and does not store it.",
+        "data": {
+          "pin": "PIN"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Pair {name} again",
+        "description": "{name} rejected the stored session token, for example after a PIN change or `sys revoke`. Enter the PIN to pair again.",
+        "data": {
+          "pin": "PIN"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the device address",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "IP address or host name of the device.",
+          "port": "HTTP port of the device."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the device.",
+      "busy": "The device has no free client slot. Close another app or browser tab connected to it and try again.",
+      "unsupported_version": "The device speaks a newer protocol version than this integration supports.",
+      "invalid_pin": "Wrong PIN. {left} attempts left before the device locks PIN entry for 60 seconds.",
+      "invalid_pin_retry": "The device did not accept the PIN. Try again.",
+      "locked": "Too many wrong PINs. The device accepts PINs again in {lock} seconds."
+    },
+    "abort": {
+      "already_configured": "This device is already configured.",
+      "unsupported_version": "The device speaks a newer protocol version than this integration supports.",
+      "invalid_discovery": "The discovered service did not announce a device id.",
+      "unique_id_mismatch": "A different espFace device answered at this address.",
+      "reauth_successful": "The device is paired again.",
+      "reconfigure_successful": "The device address was updated."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "rssi": {
+        "name": "Wi-Fi signal"
+      },
+      "ip_address": {
+        "name": "IP address"
+      },
+      "boot_time": {
+        "name": "Last boot"
+      },
+      "free_heap": {
+        "name": "Free heap"
+      },
+      "reset_reason": {
+        "name": "Reset reason",
+        "state": {
+          "power": "Power on",
+          "button": "Reset button",
+          "sw": "Software restart",
+          "ota": "Firmware update",
+          "panic": "Crash",
+          "wdt": "Watchdog",
+          "brownout": "Brownout",
+          "other": "Other"
+        }
+      },
+      "clients": {
+        "name": "Connected clients"
+      }
+    }
+  },
+  "exceptions": {
+    "not_connected": {
+      "message": "{name} is not connected."
+    },
+    "too_large": {
+      "message": "The value is too large to send to the device (2048 bytes per message)."
+    }
+  },
+  "issues": {
+    "old_firmware": {
+      "title": "{name} only reports values of its first page",
+      "description": "{name} runs espFace firmware 1.0.0, which cannot send the values of all pages to one client. Home Assistant only receives values of widgets on the first page; entities for widgets on other pages stay unknown. Update the device firmware to a newer espFace version to get values from every page. This message disappears when the updated device reconnects."
+    }
+  }
+}

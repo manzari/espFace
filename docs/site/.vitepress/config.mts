@@ -43,6 +43,7 @@ export default defineConfig({
         items: [
           { text: "Mobile app", link: "/guide/app" },
           { text: "Web renderer", link: "/guide/web" },
+          { text: "Home Assistant", link: "/guide/home-assistant" },
           { text: "Fake device", link: "/guide/fake-device" },
         ],
       },

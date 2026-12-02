@@ -32,6 +32,14 @@ the mobile app's store notes in `apps/mobile/`.
 - Supports `hello` `client:"hub"` and `page` with `all:true`. The `--no-page-all` knob answers `page all` with
   `err` 6 like a 1.0.0 device, so clients can test their fallback.
 
+### Home Assistant
+- New custom integration `espface` in `integrations/homeassistant/`: mDNS discovery, PIN pairing with a stored
+  token, reauthentication after `revoke` or a PIN change, and push updates over one WebSocket per device.
+- Entities for `gauge`, `progress`, `label`, `display`, `switch`, `led`, `slider`, `number`, `select`, `text`,
+  `textarea` and `button`, plus diagnostic sensors and a restart button from `sys`. `secret` text fields get no
+  entity, and dialogs are never answered.
+- A device on firmware 1.0.0 only delivers first-page values; the integration raises a repair issue for it.
+
 ## [1.0.0] - 2026-10-14
 
 First public release. Protocol v1 is stable; the hosted web renderer at `/r/1/` is frozen

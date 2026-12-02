@@ -11,10 +11,12 @@ PH=$(sed -n 's/^#define ESPFACE_LIB_VERSION "\([^"]*\)".*/\1/p' firmware/src/cor
 WEB=$(pkg web/package.json)
 FAKE=$(pkg tools/fake-device/package.json)
 DOCS=$(pkg docs/site/package.json)
+HA=$(pkg integrations/homeassistant/custom_components/espface/manifest.json)
 status=0
 printf '%-36s %s\n' firmware/library.properties "$LP" firmware/library.json "$LJ" "Platform.h ESPFACE_LIB_VERSION" "$PH" \
-  web/package.json "$WEB" tools/fake-device/package.json "$FAKE" docs/site/package.json "$DOCS"
-for v in "$LJ" "$PH" "$WEB" "$FAKE" "$DOCS"; do
+  web/package.json "$WEB" tools/fake-device/package.json "$FAKE" docs/site/package.json "$DOCS" \
+  "HA integration manifest.json" "$HA"
+for v in "$LJ" "$PH" "$WEB" "$FAKE" "$DOCS" "$HA"; do
   [ "$v" = "$LP" ] || { echo "version mismatch: '$v' != library.properties '$LP'" >&2; status=1; }
 done
 echo "$LP" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not a plain semver: $LP" >&2; status=1; }
