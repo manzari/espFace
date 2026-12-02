@@ -15,6 +15,7 @@ struct ClientInfo {
   uint8_t slot;
   const char* transport;
   bool isWeb;
+  bool isHub;   // hello client "hub": an automation controller such as Home Assistant
 };
 
 // Platform-independent heart of the library: sessions, message dispatch, UIs.
@@ -62,6 +63,7 @@ class Core : public UiHost {
   void toast(const char* lvl, const char* msg);
   void log(const char* msg, const char* color = nullptr) { ui().logLine(nullptr, msg, color); }
   uint8_t clients() const;
+  uint8_t hubs() const;                       // authenticated hub sessions, a subset of clients()
   void onConnect(std::function<void(const ClientInfo&)> fn) { onConnect_ = fn; }
   void onDisconnect(std::function<void(const ClientInfo&)> fn) { onDisconnect_ = fn; }
   void onReboot(std::function<void(RebootReason)> fn) { onReboot_ = fn; }

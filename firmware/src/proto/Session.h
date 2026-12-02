@@ -13,10 +13,11 @@ struct Client {
   bool ready = false;           // ui and upd delivered, onConnect fired
   bool helloSeen = false;
   bool isWeb = false;
+  bool isHub = false;
   uint8_t slot = 0;
   Transport* tr = nullptr;
   Ui* ui = nullptr;
-  int8_t page = -1;             // index of the page widget the client views, -1 = first
+  int8_t page = -1;             // index of the page the client views; -1 = every page (page all, or a UI without pages)
   bool hasNonce = false;
   char nonce[33] = {0};
   uint32_t lastFlush = 0;

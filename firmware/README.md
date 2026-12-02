@@ -70,6 +70,8 @@ Common chain modifiers: `.group(id)`, `.page(id)`, `.row(id)`, `.size(w, h=0)`, 
 | `face.ui().confirm(id, msg, cb)` / `prompt(id, msg, cb, def)` | dialogs on all clients, first answer wins |
 | `face.ui().rebuild()` | resend the UI after structural changes |
 | `face.time()` / `face.setTime(unix)` | unix time from NTP, the client clock or an RTC |
+| `face.clients()` / `face.hubs()` | authenticated sessions, and how many of them are hubs (hello `client:"hub"`, e.g. Home Assistant, connected permanently); people watching = `clients() - hubs()` |
+| `face.onConnect(fn)` / `face.onDisconnect(fn)` | session callbacks with a `ClientInfo`: `slot`, `transport`, `isWeb`, `isHub` |
 
 ## System features (`sys` pages, capability-gated)
 
@@ -115,7 +117,7 @@ Examples: `Minimal` (gauge + switch), `FullDemo` (every widget, PIN, OTA, NTP, n
 
 ## Hardening / limits
 
-**Clients.** `ESPFACE_MAX_CLIENTS` (4) sessions across all transports together. Each session has its own page and dirty mask; a `set` is echoed in the next `upd` to the sender and to every client showing that page (no immediate reply), a rejected `set` gets `err` 7 and the current value only to the sender. A fifth WebSocket gets `err` 9 right after the upgrade and is closed, a fifth stream client gets `err` 9 on its first line, a BLE central beyond the limit is disconnected. `revoke` drops every other session and all tokens; one token may be used by several clients at once. Dialogs go to all clients of the UI that opened them; the first answer from any of them wins, later ones get `err` 6, and a client that connects while a dialog is open receives it with the remaining timeout. When a client disappears while the `ui` message streams out, the rest of that message is not sent; if the transport reports the close right away, neither `onConnect` nor `onDisconnect` fires.
+**Clients.** `ESPFACE_MAX_CLIENTS` (4) sessions across all transports together. Each session has its own page and dirty mask; a session that sends `{"t":"page","all":true}` gets the values of every page until it selects a page again. A `set` is echoed in the next `upd` to the sender and to every client showing that page (no immediate reply), a rejected `set` gets `err` 7 and the current value only to the sender. A fifth WebSocket gets `err` 9 right after the upgrade and is closed, a fifth stream client gets `err` 9 on its first line, a BLE central beyond the limit is disconnected. `revoke` drops every other session and all tokens; one token may be used by several clients at once. Dialogs go to all clients of the UI that opened them; the first answer from any of them wins, later ones get `err` 6, and a client that connects while a dialog is open receives it with the remaining timeout. When a client disappears while the `ui` message streams out, the rest of that message is not sent; if the transport reports the close right away, neither `onConnect` nor `onDisconnect` fires.
 
 **Timeouts.**
 

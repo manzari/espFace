@@ -10,7 +10,16 @@ the mobile app's store notes in `apps/mobile/`.
 
 ## [Unreleased]
 
+### Protocol
+- `hello.client` accepts `"hub"` for automation controllers that stay connected permanently (Home Assistant).
+  Devices treat unknown values as `app`, so 1.0.0 devices accept it.
+- `{"t":"page","all":true}` asks the device for the values of every page, answered by a full `upd` of all widgets;
+  a later `page` with `id` returns to per-page filtering. A device without it answers `err` 6 with `ref:"page"`.
+
 ### Firmware
+- `ClientInfo.isHub` and `face.hubs()`: hub sessions among `face.clients()`, so a sketch can count the people
+  watching as `clients() - hubs()`.
+- `page` with `all:true` is supported.
 - The device serves the web renderer from its own flash (about 60 KB gzipped), so `http://<ip>/` and the captive
   portal work without internet. `ESPFACE_EMBED_WEB`, `ESPFACE_RENDERER_HOST`, `setRendererHost()` and the
   `EmbeddedWeb` example are gone; the hosted `/r/1/` stays for devices flashed with 1.0.0.
@@ -18,6 +27,10 @@ the mobile app's store notes in `apps/mobile/`.
   `wifi().autoConnect()` boot-looped on the ESP32-C6 (lwIP assert).
 - `reboot`, `pin.set` and `revoke` honour the `reboot` and `pin` capabilities, so `core().removeCap()` can switch
   them off at runtime (err 8, clients hide the page); `POST /update` answers 404 while `ota` is withdrawn.
+
+### Fake device
+- Supports `hello` `client:"hub"` and `page` with `all:true`. The `--no-page-all` knob answers `page all` with
+  `err` 6 like a 1.0.0 device, so clients can test their fallback.
 
 ## [1.0.0] - 2026-10-14
 

@@ -91,6 +91,7 @@ class EspFace {
   void log(const char* logId, const char* msg, const char* color) { core_.ui().logLine(logId, msg, color); }
   void toast(const char* lvl, const char* msg) { core_.toast(lvl, msg); }
   uint8_t clients() const { return core_.clients(); }
+  uint8_t hubs() const { return core_.hubs(); }            // hub sessions among clients(); people watching = clients() - hubs()
   uint32_t time() const { return core_.time(); }
   void setTime(uint32_t unix) { core_.setTime(unix, true); }
   void onConnect(std::function<void(const ClientInfo&)> fn) { core_.onConnect(fn); }

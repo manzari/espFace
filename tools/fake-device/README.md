@@ -27,11 +27,14 @@ Flags to simulate bad networks and device limits (`--k=v` and `--k v` both work)
 | `--max-clients N` | the N+1th `hello` is answered with `err` 9 and closed (default 4) |
 | `--flaky-auth` | the first correct `auth` is answered with `err` 5 once; the client must send a new `hello` and retry |
 | `--huge-ui[=N]` | demo UI plus N (default 400) generated widgets over extra pages and groups, about 100 KB of JSON (the schema caps `ui.w` at 500 entries) |
+| `--no-page-all` | behaves like firmware 1.0.0 for `{"t":"page","all":true}`: answers `err` 6 with `ref:"page"` and keeps per-page filtering, so clients can test their fallback |
 
 ```
 docker run --rm -p 18080:8080 espface-fake --pin=1234 --drop-every 8 --latency 50
 ```
 
-`npm test` runs `test/smoke.mjs` (full session, every device message schema-checked) and `test/knobs.mjs` (one scenario per knob plus CLI parsing).
+`npm test` runs `test/smoke.mjs` (full session, every device message schema-checked) and `test/knobs.mjs` (one scenario per knob plus CLI parsing, `hello` with `client:"hub"` and `page` with `all:true`).
+
+Without `--no-page-all` the device supports `{"t":"page","all":true}` (values of every page until the next `page` with an `id`) and records the `hello` client kind (`app`, `web` or `hub`; unknown kinds count as `app`) on the session.
 
 Clients connect to `ws://<host>:8080/ws`. The demo UI uses every widget type across three pages, streams chart points and log lines, opens dialogs from the Erase and Rename buttons, flips props when the simulated temperature exceeds 85 °C, and implements WiFi scan/set, info, reboot, PIN change, token revoke, OTA push with MD5 check and OTA by URL.

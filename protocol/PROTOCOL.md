@@ -79,7 +79,7 @@ C→D
 | field | type | notes |
 |---|---|---|
 | `v` | int | protocol major version the client speaks (1) |
-| `client` | `"app"` \| `"web"` | |
+| `client` | `"app"` \| `"web"` \| `"hub"` | `hub` is an automation controller that stays connected permanently (e.g. Home Assistant); devices treat unknown values as `app` |
 | `tok` | string | optional stored token |
 
 D→C
@@ -148,7 +148,9 @@ The device sends the dialog to every connected client of the UI that opened it; 
 
 ### 4.13 page
 
-C→D `{"t":"page","id":"setup"}`. Tells the device which page this client shows. The device may omit `upd` values for widgets on other pages for that client and sends a full `upd` of the page's widgets on every page change. `pts`, `log`, `toast`, `dlg` and `prop` are always sent.
+C→D `{"t":"page","id":"setup"}`. Tells the device which page this client shows. The device may omit `upd` values for widgets on other pages for that client and sends a full `upd` of the page's widgets on every page change. `pts`, `log`, `toast`, `dlg` and `prop` are always sent. A new session starts on the first page.
+
+C→D `{"t":"page","all":true}`. From now on the device sends this client the values of every page, and answers at once with a full `upd` holding every widget that has a value. A later `{"t":"page","id":"..."}` returns to per-page filtering. The message carries either `id` or `all:true`, never both. A device that predates `all` answers `err` code 6 with `ref:"page"`, which is how a client detects it; its session keeps per-page filtering.
 
 ### 4.14 sys
 

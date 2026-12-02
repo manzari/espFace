@@ -13,5 +13,10 @@
   { "name": "dlg answer cancel", "dir": "c2d", "msg": { "t": "dlg", "id": "d2", "ok": false } },
   { "name": "dlg answer missing ok", "dir": "c2d", "valid": false, "msg": { "t": "dlg", "id": "d1" } },
   { "name": "page switch", "dir": "c2d", "msg": { "t": "page", "id": "setup" } },
-  { "name": "page missing id", "dir": "c2d", "valid": false, "msg": { "t": "page" } }
+  { "name": "page missing id", "dir": "c2d", "valid": false, "msg": { "t": "page" } },
+  { "name": "page all", "dir": "c2d", "msg": { "t": "page", "all": true } },
+  { "name": "page all false", "dir": "c2d", "valid": false, "msg": { "t": "page", "all": false } },
+  { "name": "page all not a boolean", "dir": "c2d", "valid": false, "msg": { "t": "page", "all": 1 } },
+  { "name": "page id and all together", "dir": "c2d", "valid": false, "msg": { "t": "page", "id": "setup", "all": true } },
+  { "name": "page all refused by a device without it", "dir": "d2c", "msg": { "t": "err", "code": 6, "msg": "unknown page", "ref": "page" } }
 ]

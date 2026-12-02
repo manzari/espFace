@@ -41,6 +41,7 @@ void Core::addCap(const char* cap) { if (!hasCap(cap)) caps_.push_back(Str(cap))
 void Core::removeCap(const char* cap) { for (size_t i = 0; i < caps_.size(); i++) if (strEq(caps_[i], cap)) { caps_.erase(caps_.begin() + i); return; } }
 bool Core::hasCap(const char* cap) const { for (auto& c : caps_) if (strEq(c, cap)) return true; return false; }
 uint8_t Core::clients() const { uint8_t n = 0; for (auto& c : clients_) if (c.used && c.authed) n++; return n; }
+uint8_t Core::hubs() const { uint8_t n = 0; for (auto& c : clients_) if (c.used && c.authed && c.isHub) n++; return n; }
 
 // ---- sending ------------------------------------------------------------------
 void Core::send(uint8_t slot, const std::function<void(JsonWriter&)>& fill) {
@@ -84,7 +85,7 @@ void Core::onClose(uint8_t slot) {
   if (!c || !c->used) return;
   bool wasReady = c->ready;
   if (closeHook) closeHook(slot);
-  ClientInfo info{slot, c->tr ? c->tr->name() : "", c->isWeb};
+  ClientInfo info{slot, c->tr ? c->tr->name() : "", c->isWeb, c->isHub};
   c->reset(); c->slot = slot;
   if (wasReady && onDisconnect_) onDisconnect_(info);
 }
@@ -138,6 +139,7 @@ void Core::handleHello(Client& c, void* doc) {
   c.helloSeen = true;
   const char* kind = DOC["client"] | "app";
   c.isWeb = strcmp(kind, "web") == 0;
+  c.isHub = strcmp(kind, "hub") == 0;
   Ui& u = uiFor(c);
   bool needPin = u.hasPinOverride() ? u.pinOverride()[0] != 0 : auth_.hasPin();
   const char* tok = DOC["tok"];
@@ -180,7 +182,7 @@ void Core::afterAuth(Client& c) {
   for (size_t i = 0; i < u.dialogs().size() && c.authed; i++) send(c.slot, [&](JsonWriter& jw) { u.writeDialog(jw, u.dialogs()[i], now); });
   if (!c.authed) return;
   c.ready = true;
-  if (onConnect_) onConnect_(ClientInfo{c.slot, c.tr ? c.tr->name() : "", c.isWeb});
+  if (onConnect_) onConnect_(ClientInfo{c.slot, c.tr ? c.tr->name() : "", c.isWeb, c.isHub});
 }
 
 void Core::sendFullUpd(Client& c) {
@@ -228,10 +230,12 @@ void Core::handleDlg(Client& c, void* doc) {
   if (!id || !u.answerDialog(id, DOC["ok"] | false, DOC["v"] | "")) sendErr(c.slot, 6, "unknown dialog", "dlg");
 }
 
+// {"id":"x"} filters upd to one page; {"all":true} without id sends every page (page -1).
 void Core::handlePage(Client& c, void* doc) {
   Ui& u = uiFor(c);
-  int p = u.pageIndexOf(DOC["id"] | (const char*)nullptr);
-  if (p < 0) return sendErr(c.slot, 6, "unknown page", "page");
+  bool all = DOC["id"].isNull() && DOC["all"].is<bool>() && DOC["all"].as<bool>();
+  int p = all ? -1 : u.pageIndexOf(DOC["id"] | (const char*)nullptr);
+  if (!all && p < 0) return sendErr(c.slot, 6, "unknown page", "page");
   c.page = (int8_t)p;
   sendFullUpd(c);
 }

@@ -1,6 +1,7 @@
 [
   { "name": "client hello app without token", "dir": "c2d", "msg": { "t": "hello", "v": 1, "client": "app" } },
   { "name": "client hello web with token", "dir": "c2d", "msg": { "t": "hello", "v": 1, "client": "web", "tok": "0123456789abcdef0123456789abcdef" } },
+  { "name": "client hello hub with token", "dir": "c2d", "msg": { "t": "hello", "v": 1, "client": "hub", "tok": "0123456789abcdef0123456789abcdef" } },
   { "name": "client hello bad client kind", "dir": "c2d", "valid": false, "msg": { "t": "hello", "v": 1, "client": "desktop" } },
   { "name": "client hello token wrong length", "dir": "c2d", "valid": false, "msg": { "t": "hello", "v": 1, "client": "app", "tok": "abc" } },
   { "name": "device hello no auth", "dir": "d2c", "msg": { "t": "hello", "v": 1, "name": "Boiler", "id": "a1b2c3", "proj": "Home", "icon": "thermostat", "fw": "1.2.0", "auth": "none", "ok": true, "up": 123456, "caps": ["wifi", "ota", "otaurl", "chart", "pin", "reboot", "info"] } },

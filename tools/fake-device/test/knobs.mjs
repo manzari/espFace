@@ -1,4 +1,4 @@
-// Hardening knobs: drop-every, latency, slow-ui, max-clients, flaky-auth, huge-ui, CLI parsing.
+// Hardening knobs: drop-every, latency, slow-ui, max-clients, flaky-auth, huge-ui, CLI parsing, hub clients with page all, no-page-all.
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import WebSocket from "ws";
@@ -150,6 +150,62 @@ function connect(port) {
   assert(a["drop-every"] === "5" && a.latency === "200" && a["slow-ui"] === true && a["max-clients"] === "2" && a["flaky-auth"] === true && a["huge-ui"] === true && a.pin === "1234" && a.port === "18080", "parseArgs handles both flag styles");
   const b = parseArgs(["--huge-ui=300", "--no-sim"]);
   assert(b["huge-ui"] === "300" && b["no-sim"] === true, "parseArgs value for huge-ui and bare no-sim");
+  const n = parseArgs(["--no-page-all", "--pin", "1234"]);
+  assert(n["no-page-all"] === true && n.pin === "1234", "parseArgs keeps no-page-all bare");
+}
+
+// 8. hub client and page all: every page's values until page id restores the filter; all:false is err 6
+{
+  const dev = new FakeDevice({ quiet: true, simulate: false });
+  const port = await dev.listen(0, "127.0.0.1");
+  const c = await connect(port);
+  c.send({ t: "hello", v: 1, client: "hub" });
+  const first = await c.until((m) => m.t === "upd");
+  assert("temp" in first.v && !("notes" in first.v), "a hub starts on the first page like any client");
+  assert([...dev.clients][0].kind === "hub" && dev.hubs() === 1, "hello client hub is recorded on the session");
+  assert(v.c2d({ t: "page", all: true }), "page all is a valid c2d message");
+  c.send({ t: "page", all: true });
+  const all = await c.until((m) => m.t === "upd");
+  assert("temp" in all.v && "joy" in all.v && "notes" in all.v, "page all answers with the values of every page");
+  dev.set("notes", "hub"); dev.set("temp", 43);
+  const upd = await c.until((m) => m.t === "upd");
+  assert(upd.v.notes === "hub" && upd.v.temp === 43, "later changes on every page reach the client");
+  c.send({ t: "page", id: "main" });
+  const main = await c.until((m) => m.t === "upd");
+  assert("temp" in main.v && !("notes" in main.v), "page id restores per-page filtering");
+  dev.set("notes", "x"); dev.set("temp", 44);
+  const filtered = await c.until((m) => m.t === "upd");
+  assert(filtered.v.temp === 44 && !("notes" in filtered.v), "other pages are filtered again");
+  c.send({ t: "page", all: false });
+  const e = await c.until((m) => m.t === "err");
+  assert(e.code === 6 && e.ref === "page", "all:false without id is err 6");
+  const app = await connect(port);
+  app.send({ t: "hello", v: 1, client: "desktop" });
+  await app.until((m) => m.t === "upd");
+  assert(dev.hubs() === 1 && [...dev.clients].some((x) => x.kind === "app"), "an unknown client kind counts as app");
+  app.ws.close();
+  c.ws.close();
+  await dev.close();
+}
+
+// 9. no-page-all: page all is answered like firmware 1.0.0 (err 6, ref page) and the page filter stays
+{
+  const dev = new FakeDevice({ quiet: true, simulate: false, noPageAll: true });
+  const port = await dev.listen(0, "127.0.0.1");
+  const c = await connect(port);
+  c.send({ t: "hello", v: 1, client: "hub" });
+  await c.until((m) => m.t === "upd");
+  c.send({ t: "page", all: true });
+  const e = await c.until((m) => m.t === "err" || m.t === "upd");
+  assert(e.t === "err" && e.code === 6 && e.ref === "page", "no-page-all answers page all with err 6");
+  dev.set("notes", "x"); dev.set("temp", 45);
+  const upd = await c.until((m) => m.t === "upd");
+  assert(upd.v.temp === 45 && !("notes" in upd.v), "the session keeps per-page filtering");
+  c.send({ t: "page", id: "setup" });
+  const setup = await c.until((m) => m.t === "upd");
+  assert("notes" in setup.v && !("temp" in setup.v), "page id still works");
+  c.ws.close();
+  await dev.close();
 }
 
 console.log(`knobs: ${failures} failures`);

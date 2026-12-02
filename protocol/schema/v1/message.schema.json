@@ -40,7 +40,7 @@
       "properties": {
         "t": { "const": "hello" },
         "v": { "type": "integer", "minimum": 1 },
-        "client": { "enum": ["app", "web"] },
+        "client": { "enum": ["app", "web", "hub"] },
         "tok": { "$ref": "#/$defs/hex32" }
       }
     },
@@ -84,8 +84,9 @@
     },
     "c2d_page": {
       "type": "object",
-      "required": ["t", "id"],
-      "properties": { "t": { "const": "page" }, "id": { "$ref": "#/$defs/ident" } }
+      "required": ["t"],
+      "properties": { "t": { "const": "page" }, "id": { "$ref": "#/$defs/ident" }, "all": { "const": true } },
+      "oneOf": [ { "required": ["id"] }, { "required": ["all"] } ]
     },
     "c2d_sys": {
       "type": "object",

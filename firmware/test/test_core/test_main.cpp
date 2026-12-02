@@ -353,6 +353,53 @@ void test_page_filter() {
   TEST_ASSERT_EQUAL(55, r.tr.last()["v"]["target"].as<int>());
 }
 
+static void flushNow(Rig& r) { r.core.client((uint8_t)r.slot)->lastFlush -= 1000; r.tr.clear(); r.core.loop(); }
+
+void test_page_all() {
+  Rig r; buildIo(r.core.ui()); r.open(); r.hello();
+  JsonDocument upd = r.tr.last();
+  TEST_ASSERT_EQUAL_STRING("upd", upd["t"]);
+  TEST_ASSERT_FALSE(upd["v"]["bal"].isNull());               // a new session starts on the first page
+  TEST_ASSERT_TRUE(upd["v"]["notes"].isNull());
+  r.core.ui().set("notes", "x"); flushNow(r);
+  TEST_ASSERT_EQUAL(0, r.tr.count());
+  r.sendMsg("{\"t\":\"page\",\"all\":true}");
+  TEST_ASSERT_EQUAL(1, r.tr.count());
+  upd = r.tr.last();
+  TEST_ASSERT_FALSE(upd["v"]["bal"].isNull());
+  TEST_ASSERT_FALSE(upd["v"]["joy"].isNull());
+  TEST_ASSERT_EQUAL_STRING("x", upd["v"]["notes"]);
+  TEST_ASSERT_EQUAL(-1, r.core.client((uint8_t)r.slot)->page);
+  // later changes on either page are pushed
+  r.core.ui().set("notes", "y"); r.core.ui().set("bal", 30.f); flushNow(r);
+  TEST_ASSERT_EQUAL(1, r.tr.count());
+  upd = r.tr.last();
+  TEST_ASSERT_EQUAL(2, upd["v"].size());
+  TEST_ASSERT_EQUAL_STRING("y", upd["v"]["notes"]); TEST_ASSERT_EQUAL(30, upd["v"]["bal"].as<int>());
+  // a rebuild resends the ui and every value
+  r.tr.clear(); r.core.ui().rebuild();
+  TEST_ASSERT_EQUAL(2, r.tr.count());
+  upd = r.tr.last();
+  TEST_ASSERT_EQUAL_STRING("y", upd["v"]["notes"]); TEST_ASSERT_EQUAL(30, upd["v"]["bal"].as<int>());
+  // page id restores the filter
+  r.tr.clear(); r.sendMsg("{\"t\":\"page\",\"id\":\"main\"}");
+  upd = r.tr.last();
+  TEST_ASSERT_FALSE(upd["v"]["bal"].isNull()); TEST_ASSERT_TRUE(upd["v"]["notes"].isNull());
+  r.core.ui().set("notes", "z"); flushNow(r);
+  TEST_ASSERT_EQUAL(0, r.tr.count());
+  // all other than true without id is err 6 and keeps the page
+  r.sendMsg("{\"t\":\"page\",\"all\":false}");
+  JsonDocument e = r.tr.last();
+  TEST_ASSERT_EQUAL(6, e["code"].as<int>()); TEST_ASSERT_EQUAL_STRING("page", e["ref"]);
+  r.sendMsg("{\"t\":\"page\",\"all\":1}");
+  TEST_ASSERT_EQUAL(6, r.tr.last()["code"].as<int>());
+  TEST_ASSERT_EQUAL(0, r.core.client((uint8_t)r.slot)->page);
+  // id wins when a client sends both
+  r.tr.clear(); r.sendMsg("{\"t\":\"page\",\"id\":\"io\",\"all\":true}");
+  upd = r.tr.last();
+  TEST_ASSERT_EQUAL_STRING("z", upd["v"]["notes"]); TEST_ASSERT_TRUE(upd["v"]["bal"].isNull());
+}
+
 void test_dialogs_props_toast_log_chart() {
   Rig r; buildDemo(r.core.ui()); r.open(); r.hello(); r.tr.clear();
   bool answered = false; Str text;
@@ -1245,6 +1292,37 @@ void test_multi_client_pages_dirty_masks_and_set_echo() {
   TEST_ASSERT_EQUAL(4, r.core.clients());
 }
 
+void test_hub_client_kind() {
+  MultiRig r; buildIo(r.core.ui());
+  std::vector<ClientInfo> conn, disc;
+  r.core.onConnect([&](const ClientInfo& c) { conn.push_back(c); });
+  r.core.onDisconnect([&](const ClientInfo& c) { disc.push_back(c); });
+  int app = r.connect();
+  int hub = r.open(); r.msg(hub, "{\"t\":\"hello\",\"v\":1,\"client\":\"hub\"}");
+  int web = r.open(); r.msg(web, "{\"t\":\"hello\",\"v\":1,\"client\":\"web\"}");
+  TEST_ASSERT_EQUAL(3, conn.size());
+  TEST_ASSERT_FALSE(conn[0].isHub); TEST_ASSERT_FALSE(conn[0].isWeb);
+  TEST_ASSERT_EQUAL(hub, conn[1].slot); TEST_ASSERT_TRUE(conn[1].isHub); TEST_ASSERT_FALSE(conn[1].isWeb);
+  TEST_ASSERT_TRUE(conn[2].isWeb); TEST_ASSERT_FALSE(conn[2].isHub);
+  TEST_ASSERT_EQUAL(3, r.core.clients()); TEST_ASSERT_EQUAL(1, r.core.hubs());
+  // the hub follows every page, the others keep their page filter
+  r.msg(hub, "{\"t\":\"page\",\"all\":true}");
+  r.tr.clear(); r.core.ui().set("notes", "hi"); r.flushAll();
+  JsonDocument upd = r.tr.last((uint8_t)hub);
+  TEST_ASSERT_EQUAL_STRING("hi", upd["v"]["notes"]);
+  TEST_ASSERT_EQUAL(0, r.tr.count((uint8_t)app)); TEST_ASSERT_EQUAL(0, r.tr.count((uint8_t)web));
+  r.core.onClose((uint8_t)hub);
+  TEST_ASSERT_EQUAL(1, disc.size()); TEST_ASSERT_TRUE(disc[0].isHub);
+  TEST_ASSERT_EQUAL(2, r.core.clients()); TEST_ASSERT_EQUAL(0, r.core.hubs());
+  TEST_ASSERT_FALSE(r.core.client((uint8_t)hub)->isHub);
+  // with a PIN a hub counts once it is authenticated
+  MultiRig p("1234");
+  int s = p.open(); p.msg(s, "{\"t\":\"hello\",\"v\":1,\"client\":\"hub\"}");
+  TEST_ASSERT_EQUAL(0, p.core.hubs());
+  TEST_ASSERT_EQUAL(32, p.auth(s, "1234").length());
+  TEST_ASSERT_EQUAL(1, p.core.hubs()); TEST_ASSERT_EQUAL(1, p.core.clients());
+}
+
 void test_fifth_client_across_two_transports_and_revoke() {
   MultiRig r("1234"); r.core.ui().sw("a", "A");
   FakeStream io; StreamTransport st(io, "serial"); r.core.addTransport(&st);
@@ -1549,6 +1627,7 @@ int main() {
   RUN_TEST(test_persist_namespaces);
   RUN_TEST(test_persist_coalesced_and_flushed_on_reboot);
   RUN_TEST(test_page_filter);
+  RUN_TEST(test_page_all);
   RUN_TEST(test_dialogs_props_toast_log_chart);
   RUN_TEST(test_sys_info_time_reboot_and_errors);
   RUN_TEST(test_multiple_uis_per_transport_and_pin_override);
@@ -1570,6 +1649,7 @@ int main() {
   RUN_TEST(test_stream_transport_end_to_end);
   RUN_TEST(test_ota_begin_refused_on_stream);
   RUN_TEST(test_multi_client_pages_dirty_masks_and_set_echo);
+  RUN_TEST(test_hub_client_kind);
   RUN_TEST(test_fifth_client_across_two_transports_and_revoke);
   RUN_TEST(test_unauthenticated_client_timeout);
   RUN_TEST(test_token_reuse_from_two_clients_at_once);

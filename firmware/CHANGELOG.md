@@ -5,6 +5,12 @@ Project-wide notes: https://git.hauptstadt.monster/manzari/espFace/src/branch/ma
 
 ## [Unreleased]
 
+### Added
+- Hub clients: a `hello` with `client:"hub"` (an automation controller such as Home Assistant) sets
+  `ClientInfo.isHub`, and `face.hubs()` counts those sessions, so people watching are `clients() - hubs()`.
+- `{"t":"page","all":true}`: the session gets the values of every page, starting with a full `upd`, until it sends
+  `page` with an `id` again.
+
 ### Fixed
 - The WebSocket server initialised the network stack itself before opening its socket. Without this `begin()`
   before `wifi().autoConnect()` asserted in lwIP (`xQueueSemaphoreTake`) and boot-looped, seen on the ESP32-C6.

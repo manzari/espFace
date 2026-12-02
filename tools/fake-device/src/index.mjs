@@ -28,6 +28,7 @@ export class FakeDevice {
     this.latency = opts.latency ?? 0;            // ms added to every message in both directions
     this.slowUi = opts.slowUi ?? false;          // send `ui` as many small WebSocket fragments with delays
     this.flakyAuth = opts.flakyAuth ?? false;    // the first correct auth is answered with err 5 once
+    this.noPageAll = opts.noPageAll ?? false;    // answer page all:true with err 6 like firmware 1.0.0
     this.fragmentSize = opts.fragmentSize ?? 512;
     this.fragmentDelay = opts.fragmentDelay ?? 20;
     const huge = opts.hugeUi ? hugeUi(opts.hugeUi === true ? 400 : Number(opts.hugeUi)) : null;
@@ -80,10 +81,12 @@ export class FakeDevice {
   caps() { return ["wifi", "ota", "otaurl", "chart", "pin", "reboot", "info"]; }
   widget(id) { return this.widgets.find((w) => w.id === id); }
   firstPage() { return this.widgets.find((w) => w.ty === "page")?.id; }
+  shows(c, w) { return c.allPages || (w.page ?? this.firstPage()) === c.page; }
+  hubs() { return [...this.clients].filter((x) => x.authed && x.kind === "hub").length; }
 
   // ---- connections -----------------------------------------------------
   onConnect(ws) {
-    const c = { ws, authed: false, nonce: null, page: this.firstPage(), dirty: new Set(), flushTimer: null, hello: false, queue: [], pumping: false, sent: 0 };
+    const c = { ws, authed: false, nonce: null, kind: "app", page: this.firstPage(), allPages: false, dirty: new Set(), flushTimer: null, hello: false, queue: [], pumping: false, sent: 0 };
     this.clients.add(c);
     const rx = (data, isBinary) => (isBinary ? this.onBinary(c, data) : this.onText(c, data));
     ws.on("message", (data, isBinary) => (this.latency ? setTimeout(rx, this.latency, data, isBinary) : rx(data, isBinary)));
@@ -146,6 +149,7 @@ export class FakeDevice {
     const authed = [...this.clients].filter((x) => x.authed && x !== c).length;
     if (authed >= this.maxClients) { this.err(c, ERR.busy, "too many clients", "hello"); return c.ws.close(); }
     c.hello = true;
+    c.kind = m.client === "web" || m.client === "hub" ? m.client : "app";   // unknown kinds count as app, like the firmware
     const base = { t: "hello", v: PROTO_V, name: this.name, id: this.id, proj: this.proj, icon: "thermostat", fw: FW, auth: this.pin ? "pin" : "none", up: this.up(), caps: this.caps() };
     if (!this.pin || (m.tok && this.tokens.has(m.tok))) {
       this.send(c, { ...base, ok: true });
@@ -192,7 +196,7 @@ export class FakeDevice {
     const out = {};
     for (const w of this.widgets) {
       if (!(w.id in this.values)) continue;
-      if ((w.page ?? this.firstPage()) !== c.page) continue;
+      if (!this.shows(c, w)) continue;
       out[w.id] = this.values[w.id];
     }
     return out;
@@ -211,7 +215,7 @@ export class FakeDevice {
       const v = {};
       for (const id of c.dirty) {
         const w = this.widget(id);
-        if (w && (w.page ?? this.firstPage()) === c.page) v[id] = this.values[id];
+        if (w && this.shows(c, w)) v[id] = this.values[id];
       }
       c.dirty.clear();
       if (Object.keys(v).length) this.send(c, { t: "upd", v });
@@ -255,9 +259,14 @@ export class FakeDevice {
     this.set("now", this.now());
   }
 
+  // {"id":"x"} filters upd to one page; {"all":true} without id sends every page. The id wins when both are present.
   on_page(c, m) {
-    if (!this.widget(m.id) || this.widget(m.id).ty !== "page") return this.err(c, ERR.id, "unknown page", "page");
-    c.page = m.id;
+    if (m.id == null && m.all === true && !this.noPageAll) c.allPages = true;
+    else {
+      if (!this.widget(m.id) || this.widget(m.id).ty !== "page") return this.err(c, ERR.id, "unknown page", "page");
+      c.page = m.id;
+      c.allPages = false;
+    }
     c.dirty.clear();
     this.send(c, { t: "upd", v: this.visibleValues(c) });
   }
@@ -394,14 +403,14 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*\//,
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log("usage: espface-fake-device [--port=8080] [--pin=1234] [--name=Boiler] [--id=a1b2c3] [--no-sim]\n" +
-      "  hardening: [--drop-every N] [--latency ms] [--slow-ui] [--max-clients N] [--flaky-auth] [--huge-ui[=N]]");
+      "  hardening: [--drop-every N] [--latency ms] [--slow-ui] [--max-clients N] [--flaky-auth] [--huge-ui[=N]] [--no-page-all]");
     process.exit(0);
   }
   const dev = new FakeDevice({
     pin: args.pin, name: args.name, id: args.id, simulate: !args["no-sim"],
     dropEvery: Number(args["drop-every"] ?? 0), latency: Number(args.latency ?? 0), slowUi: !!args["slow-ui"],
     maxClients: args["max-clients"] !== undefined ? Number(args["max-clients"]) : undefined,
-    flakyAuth: !!args["flaky-auth"], hugeUi: args["huge-ui"] === true ? true : args["huge-ui"] ? Number(args["huge-ui"]) : false,
+    flakyAuth: !!args["flaky-auth"], noPageAll: !!args["no-page-all"], hugeUi: args["huge-ui"] === true ? true : args["huge-ui"] ? Number(args["huge-ui"]) : false,
   });
   dev.listen(Number(args.port ?? process.env.PORT ?? 8080));
 }
@@ -414,7 +423,7 @@ export function parseArgs(argv) {
     if (!a.startsWith("--")) continue;
     const [k, v] = a.slice(2).split("=");
     if (v !== undefined) out[k] = v;
-    else if (i + 1 < argv.length && !argv[i + 1].startsWith("--") && !["slow-ui", "flaky-auth", "no-sim", "help"].includes(k)) out[k] = argv[++i];
+    else if (i + 1 < argv.length && !argv[i + 1].startsWith("--") && !["slow-ui", "flaky-auth", "no-sim", "no-page-all", "help"].includes(k)) out[k] = argv[++i];
     else out[k] = true;
   }
   return out;
