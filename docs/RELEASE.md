@@ -16,10 +16,11 @@ Legend: **[account]** needs the user's credentials, **[decision]** needs a decis
 |---|---|---|
 | 1 | Renderer host domain | Decided 2026-10-14: `https://espface.manzari.dev`. Moved 2026-11-20 to `https://r.espface.manzari.dev` (`/connect/`, `/flash/`; `/r/1/` stays for devices flashed with 1.0.0, newer firmware serves the renderer from flash). The old host is the landing page, redirects these paths and serves the docs at `/docs/` |
 | 2 | Monorepo visibility | Decided: make `git.hauptstadt.monster/manzari/espFace` public (user does it) |
-| 3 | Mirror host for the Arduino library repo (`ESPFACE_MIRROR_URL`) | **Open** - GitHub, GitLab or Bitbucket, see section 2 |
+| 3 | Mirror host for the Arduino library repo (`ESPFACE_MIRROR_URL`) | Decided 2026-12-03: GitHub. Every public repository on `git.hauptstadt.monster` is synced to `github.com/manzari` automatically, see section 2 |
 | 4 | PlatformIO account / owner name the package is published under | **Open** |
 | 5 | Play Store, App Store | Deferred after 1.0; 1.0 ships Android via F-Droid only |
 | 6 | Android signing key | User creates it (see `apps/mobile/RELEASE.md`) |
+| 7 | Home Assistant distribution | Decided 2026-12-03: HACS custom repository `github.com/manzari/espFace-homeassistant`, see section 9 |
 
 ## 0. Prepare the version (repo)
 
@@ -52,7 +53,7 @@ git tag -a v1.0.0 -m "espFace 1.0.0" && git push origin v1.0.0
 `CHANGELOG.md` section as notes. Assets: `espFace-1.0.0.zip` (Arduino IDE "Add .ZIP Library"), `espFace-1.0.0.tar.gz`
 (PlatformIO), `espface-renderer-v1.0.0.tar.gz`, `espface-docs-v1.0.0.tar.gz`, `footprint-v1.0.0.md`, `SHA256SUMS`.
 
-## 2. Arduino Library Manager **[account] [decision]**
+## 2. Arduino Library Manager **[account]**
 
 Library Manager requirements (arduino/library-registry FAQ, checked 2026-10-14):
 
@@ -66,26 +67,22 @@ So the monorepo cannot be registered directly, even when public and mirrored. Us
 whose root is the library, kept on hauptstadt.monster as the source and push-mirrored to a supported host:
 
 1. **[account]** On `git.hauptstadt.monster` create the public repo `manzari/espFace-arduino` (empty).
-2. **[account] [decision]** Create an empty public repo on the mirror host, e.g. `https://github.com/<user>/espFace`.
-   This URL is `ESPFACE_MIRROR_URL`.
-3. **[account]** In `manzari/espFace-arduino` on Forgejo: Settings -> Repository -> **Mirror settings** -> Push mirror:
-   remote URL = `ESPFACE_MIRROR_URL` (`.git` URL), username + access token of the mirror host (GitHub: fine-grained token
-   with Contents read/write on that repo), tick "Sync when commits are pushed", interval e.g. 8h. Push mirrors sync all
-   branches and tags.
-4. Export, commit and tag the library tree (lint runs on the export; LP042 checks that `url=` resolves, so the
+2. The mirror needs no setup: every public repository on `git.hauptstadt.monster` is synced to `github.com/manzari`
+   automatically, so `ESPFACE_MIRROR_URL` is `https://github.com/manzari/espFace-arduino`.
+3. Export, commit and tag the library tree (lint runs on the export; LP042 checks that `url=` resolves, so the
    monorepo must be public first):
    ```
    sh tools/release/split-library.sh export
    docker build -t espface-arduino-lint -f docker/arduino-lint.Dockerfile docker
    docker run --rm -v "$PWD/build/release/espFace":/lib/espFace espface-arduino-lint --library-manager submit --compliance strict /lib/espFace
-   ESPFACE_LIB_REMOTE=https://git.hauptstadt.monster/manzari/espFace-arduino.git ESPFACE_MIRROR_URL=https://github.com/<user>/espFace \
+   ESPFACE_LIB_REMOTE=https://git.hauptstadt.monster/manzari/espFace-arduino.git ESPFACE_MIRROR_URL=https://github.com/manzari/espFace-arduino \
      sh tools/release/split-library.sh push                  # dry run: commits + tags v1.0.0 in build/release/espFace-repo
    ESPFACE_LIB_REMOTE=... ESPFACE_PUSH=1 sh tools/release/split-library.sh push   # really pushes main + v1.0.0
    ```
    Check that the mirror shows the commit and tag `v1.0.0`.
-5. **[account]** First release only: fork `https://github.com/arduino/library-registry`, add the line
-   `https://github.com/<user>/espFace` (the **mirror** URL, not the Forgejo URL) to `repositories.txt`, open the PR and
-   follow the bot. Later releases need only step 4: the indexer picks up new tags.
+4. **[account]** First release only: fork `https://github.com/arduino/library-registry`, add the line
+   `https://github.com/manzari/espFace-arduino` (the **mirror** URL, not the Forgejo URL) to `repositories.txt`, open
+   the PR and follow the bot. Later releases need only step 3: the indexer picks up new tags.
 
 Alternative if the user wants no second Forgejo repo: run `split-library.sh push` with `ESPFACE_LIB_REMOTE` set
 directly to the mirror host's repository (token in the git credential helper). The registered URL is the same.
@@ -151,6 +148,24 @@ Not part of 1.0. When it happens: [`apps/mobile/RELEASE.md`](../apps/mobile/RELE
 
 Not part of 1.0 (needs a Mac and the Apple developer account). When it happens:
 [`apps/mobile/RELEASE.md`](../apps/mobile/RELEASE.md).
+
+## 9. Home Assistant integration (HACS)
+
+HACS installs from a GitHub repository with `custom_components/` at its root, so the integration is exported to its
+own repository `git.hauptstadt.monster/manzari/espFace-homeassistant`. The automatic sync publishes it as
+`https://github.com/manzari/espFace-homeassistant`, the URL users add to HACS as a custom repository.
+
+```
+sh tools/release/split-ha.sh push                   # dry run: commits in build/release/espFace-homeassistant-repo
+ESPFACE_PUSH=1 sh tools/release/split-ha.sh push    # really pushes main, plus v1.1.0 when HEAD carries that tag
+```
+
+Run it after the tag of section 1: the export is tagged `v<version>` only when the monorepo HEAD carries that tag, and
+it refuses to change a version that is already tagged there. The export holds `custom_components/espface`,
+`hacs.json`, `LICENSE` and `integrations/homeassistant/README.hacs.md` as `README.md`.
+
+HACS offers numbered versions only for GitHub releases. Without them it follows the default branch, so every push to
+`main` of that repository reaches the users who installed it; push between releases only on purpose.
 
 ## After the release
 

@@ -115,7 +115,7 @@ The docs build also generates gitignored files: `reference/*.md` from `Face.h`, 
 ## Versioning and conventions
 
 - All component versions move in lockstep and **never contain the digit 4** (0.3.0 → 0.5.0, 1.3.x → 1.5.0; Android versionCodes too). `tools/release/check-versions.sh [vX.Y.Z]` checks `firmware/library.properties`, `library.json`, `ESPFACE_LIB_VERSION` in `Platform.h`, `web/`, `tools/fake-device/`, `docs/site/` `package.json`, and the Home Assistant `manifest.json`. Tag `v*` triggers `.forgejo/workflows/release.yml`.
-- CI is Forgejo Actions (`.forgejo/workflows/ci.yml`). Releases are cut from the monorepo; `tools/release/split-library.sh` exports `firmware/` as the standalone Arduino library.
+- CI is Forgejo Actions (`.forgejo/workflows/ci.yml`). Releases are cut from the monorepo; `tools/release/split-library.sh` exports `firmware/` as the standalone Arduino library. `tools/release/split-ha.sh` exports the Home Assistant integration to `manzari/espFace-homeassistant`, the repository HACS installs from; its README is `integrations/homeassistant/README.hacs.md`. Every public repository on `git.hauptstadt.monster` is synced to `github.com/manzari` automatically.
 - Commit subjects use the form `<component>: <summary>`. Components: `firmware`, `web`, `app`/`mobile`, `docs`, `promo`, `fake-device`, `ha`, `ci`, `release`.
 - Dependencies are pinned to exact versions. Mobile stays FOSS-only. For example, `flutter_blue_plus` is pinned at 1.36.8 (the last BSD release), and `usb_serial` is vendored under `third_party/` with a Gradle 9 build file.
 - `CHANGELOG.md` (Keep a Changelog) at the root, plus `firmware/CHANGELOG.md` for the library registries.

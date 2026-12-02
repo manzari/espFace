@@ -14,6 +14,10 @@ tests/
   fake_device/   the client against tools/fake-device over real WebSockets (skipped unless ESPFACE_FAKE_WS* is set)
 ```
 
+## Publishing
+
+HACS installs from a repository with `custom_components/` at its root. `tools/release/split-ha.sh push` exports `custom_components/espface`, `hacs.json`, the root `LICENSE` and `README.hacs.md` (as `README.md`) to `git.hauptstadt.monster/manzari/espFace-homeassistant`, which is synced to https://github.com/manzari/espFace-homeassistant. Steps: `docs/RELEASE.md` section 9.
+
 ## Tests
 
 Everything runs in Docker (`docker/ha-test.Dockerfile`: Python 3.14.10, Home Assistant 2026.10.4, pytest-homeassistant-custom-component 0.13.375, ruff 0.17.6). From this directory:

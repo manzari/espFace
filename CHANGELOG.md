@@ -41,6 +41,8 @@ the mobile app's store notes in `apps/mobile/`.
   `textarea` and `button`, plus diagnostic sensors and a restart button from `sys`. `secret` text fields get no
   entity, and dialogs are never answered.
 - A device built with espFace 1.0.0 only delivers first-page values; the integration raises a repair issue for it.
+- Installs through HACS as a custom repository, `https://github.com/manzari/espFace-homeassistant`, which
+  `tools/release/split-ha.sh` exports from the monorepo.
 
 ## [1.0.0] - 2026-10-14
 

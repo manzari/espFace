@@ -8,8 +8,8 @@ It is a fourth client next to the app, the web renderer and the fake device, and
 
 The integration needs Home Assistant 2026.10 or newer.
 
-- **Manual**: copy `integrations/homeassistant/custom_components/espface` from the repository into the `custom_components` folder of your Home Assistant configuration, so that `config/custom_components/espface/manifest.json` exists. Restart Home Assistant.
-- **HACS**: planned. Once the integration has its own GitHub repository it can be added to HACS as a custom repository. Until then use the manual copy.
+- **HACS**: open HACS, choose **Custom repositories** in the menu and add `https://github.com/manzari/espFace-homeassistant` with the type **Integration**. Download **espFace** and restart Home Assistant. HACS then offers updates whenever that repository changes.
+- **Manual**: copy `custom_components/espface` from that repository (or `integrations/homeassistant/custom_components/espface` from the monorepo) into the `custom_components` folder of your Home Assistant configuration, so that `config/custom_components/espface/manifest.json` exists. Restart Home Assistant.
 
 ## Add a device
 
