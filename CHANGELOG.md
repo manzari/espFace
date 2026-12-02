@@ -10,6 +10,8 @@ the mobile app's store notes in `apps/mobile/`.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
 ### Protocol
 - `hello.client` accepts `"hub"` for automation controllers that stay connected permanently (Home Assistant).
   Devices treat unknown values as `app`, so 1.0.0 devices accept it.
@@ -38,7 +40,7 @@ the mobile app's store notes in `apps/mobile/`.
 - Entities for `gauge`, `progress`, `label`, `display`, `switch`, `led`, `slider`, `number`, `select`, `text`,
   `textarea` and `button`, plus diagnostic sensors and a restart button from `sys`. `secret` text fields get no
   entity, and dialogs are never answered.
-- A device on firmware 1.0.0 only delivers first-page values; the integration raises a repair issue for it.
+- A device built with espFace 1.0.0 only delivers first-page values; the integration raises a repair issue for it.
 
 ## [1.0.0] - 2026-10-14
 
@@ -78,5 +80,6 @@ First public release. Protocol v1 is stable; the hosted web renderer at `/r/1/` 
 - Documentation site (`docs/site/`, VitePress) with guides, widget catalogue and generated API reference.
 - Forgejo Actions CI for protocol, firmware (native + chip matrix), web, docs and app; tag-triggered release workflow.
 
-[Unreleased]: https://git.hauptstadt.monster/manzari/espFace/compare/v1.0.0...main
+[Unreleased]: https://git.hauptstadt.monster/manzari/espFace/compare/v1.1.0...main
+[1.1.0]: https://git.hauptstadt.monster/manzari/espFace/compare/v1.0.0...v1.1.0
 [1.0.0]: https://git.hauptstadt.monster/manzari/espFace/releases/tag/v1.0.0

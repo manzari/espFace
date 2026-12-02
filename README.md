@@ -235,7 +235,7 @@ The images in `promo/images` are generated: `apps/mobile/scripts/promo-shots.sh`
 
 ## Status
 
-Version 1.0.0. Protocol v1 is stable and the renderer path `/r/1/` is frozen ([`web/RENDERER-VERSIONING.md`](web/RENDERER-VERSIONING.md)). All components share one version number. The ESP32, S2, S3, C3 and C6 builds are compile-checked in CI; not every chip has been tested on hardware.
+Version 1.1.0. Protocol v1 is stable and the renderer path `/r/1/` is frozen ([`web/RENDERER-VERSIONING.md`](web/RENDERER-VERSIONING.md)). All components share one version number. The ESP32, S2, S3, C3 and C6 builds are compile-checked in CI; not every chip has been tested on hardware.
 
 ## License
 

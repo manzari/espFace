@@ -104,7 +104,7 @@
   "issues": {
     "old_firmware": {
       "title": "{name} only reports values of its first page",
-      "description": "{name} runs espFace firmware 1.0.0, which cannot send the values of all pages to one client. Home Assistant only receives values of widgets on the first page; entities for widgets on other pages stay unknown. Update the device firmware to a newer espFace version to get values from every page. This message disappears when the updated device reconnects."
+      "description": "The firmware of {name} was built with espFace 1.0.0, which cannot send the values of all pages to one client. Home Assistant only receives values of widgets on the first page; entities for widgets on other pages stay unknown. Rebuild the firmware with espFace 1.1.0 or newer to get values from every page. This message disappears when the updated device reconnects."
     }
   }
 }

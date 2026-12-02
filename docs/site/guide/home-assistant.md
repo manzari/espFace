@@ -2,7 +2,7 @@
 
 The `espface` custom integration connects Home Assistant to espFace devices over WebSocket. It reads the UI the device describes and turns supported widgets into entities. Values arrive as push updates, so nothing is polled except the optional system info.
 
-It is a fourth client next to the app, the web renderer and the fake device, and speaks the same protocol v1. It identifies itself as `client:"hub"` in `hello`. Firmware newer than 1.0.0 counts such sessions in `face.hubs()`; 1.0.0 treats them like an app.
+It is a fourth client next to the app, the web renderer and the fake device, and speaks the same protocol v1. It identifies itself as `client:"hub"` in `hello`. Firmware built with espFace 1.1.0 or newer counts such sessions in `face.hubs()`; 1.0.0 treats them like an app.
 
 ## Install
 
@@ -78,7 +78,7 @@ The diagnostics download of the config entry contains the UI model, the last val
 ## Limits
 
 - **One client slot.** Home Assistant stays connected and holds one of the device's sessions all the time. The limit is `ESPFACE_MAX_CLIENTS`, default 4, counted across all transports. With Home Assistant connected, three apps or browser tabs remain. A device that is full answers `err` 9; Home Assistant keeps retrying with backoff.
-- **Firmware 1.0.0 only delivers values of the first page.** Newer firmware sends the values of every page when the client asks with `{"t":"page","all":true}`. Firmware 1.0.0 answers that request with `err` 6. The integration then keeps working with what arrives, and if the UI has more than one page it opens a repair issue asking for a firmware update. Entities for widgets on other pages stay unknown until then. The issue disappears after the device has been updated and reconnects.
+- **Firmware built with espFace 1.0.0 only delivers values of the first page.** From espFace 1.1.0 on, the device sends the values of every page when the client asks with `{"t":"page","all":true}`. Firmware built with 1.0.0 answers that request with `err` 6. The integration then keeps working with what arrives, and if the UI has more than one page it opens a repair issue asking for a firmware update. Entities for widgets on other pages stay unknown until then. The issue disappears after the device has been updated and reconnects. The version Home Assistant shows for the device is the sketch's own (`face.setVersion()`), which is the library version only when the sketch sets none.
 - **Secret text fields and dialogs are not exposed.** The device sends the value of a `text` widget with `secret` in clear, and Home Assistant would store it in its history, so such widgets get no entity. Dialogs (`dlg`) are never answered by Home Assistant; answer them in the app or browser. Toasts, log lines and chart points are ignored.
 - **No transport encryption.** The protocol has none (see [Security model](/guide/security)). The PIN never travels in clear, but the session token and every value do. Keep devices and Home Assistant on a trusted network.
 

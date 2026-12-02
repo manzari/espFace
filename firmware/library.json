@@ -1,6 +1,6 @@
 {
   "name": "espFace",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Describe a control UI in a few lines of ESP32 code; native apps and a web renderer draw it.",
   "keywords": ["esp32", "ui", "websocket", "ble", "iot", "control panel"],
   "repository": { "type": "git", "url": "https://git.hauptstadt.monster/manzari/espFace" },

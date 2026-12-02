@@ -5,6 +5,8 @@ Project-wide notes: https://git.hauptstadt.monster/manzari/espFace/src/branch/ma
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
 ### Added
 - Hub clients: a `hello` with `client:"hub"` (an automation controller such as Home Assistant) sets
   `ClientInfo.isHub`, and `face.hubs()` counts those sessions, so people watching are `clients() - hubs()`.
