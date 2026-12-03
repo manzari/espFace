@@ -447,6 +447,72 @@ void test_dialogs_props_toast_log_chart() {
   TEST_ASSERT_EQUAL_FLOAT(21.5f, pts["p"][0][1].as<float>());
 }
 
+static int countOf(const Str& hay, const char* needle) { int n = 0; for (const char* p = hay.c_str(); (p = strstr(p, needle)); p++) n++; return n; }
+
+void test_ha_hints_builder_and_ui() {
+  Rig r; Ui& ui = r.core.ui();
+  ui.gauge("temp", "Temperature", 0, 120, "°C").ha("temperature", "measurement");
+  ui.label("rssi", "Signal", "dBm").haCategory("diag").ha("signal_strength");
+  ui.button("erase", "Erase").haHide();
+  ui.number("n", "Energy", 0, 100).ha("power").haCategory("config").ha("energy", "total_increasing").haCategory("diag").haHide(false);
+  ui.sw("pump", "Pump").ha(nullptr).haCategory(nullptr);
+  r.open(); r.hello();
+  JsonDocument d = r.tr.at(0, 1);
+  JsonArray w = d["w"].as<JsonArray>();
+  TEST_ASSERT_EQUAL_STRING("temperature", w[0]["ha"]["dc"]);
+  TEST_ASSERT_EQUAL_STRING("measurement", w[0]["ha"]["sc"]);
+  TEST_ASSERT_EQUAL(2, w[0]["ha"].size());
+  TEST_ASSERT_EQUAL_STRING("diag", w[1]["ha"]["cat"]);
+  TEST_ASSERT_EQUAL_STRING("signal_strength", w[1]["ha"]["dc"]);
+  TEST_ASSERT_TRUE(w[2]["ha"]["hide"].as<bool>());
+  TEST_ASSERT_EQUAL(1, w[2]["ha"].size());
+  TEST_ASSERT_FALSE(w[4]["ha"].is<JsonVariant>());   // null hints add nothing
+  // each key once, the last call wins
+  const Str& raw = r.tr.msgs[0][1];
+  TEST_ASSERT_TRUE(strstr(raw.c_str(), "\"ha\":{\"dc\":\"energy\",\"sc\":\"total_increasing\",\"cat\":\"diag\",\"hide\":false}") != nullptr);
+  TEST_ASSERT_EQUAL(5, countOf(raw, "\"dc\":") + countOf(raw, "\"hide\":"));
+  // a string value with escaped quotes survives a later merge
+  Ui u("x");
+  u.label("q", "Q").ha("a\"b,c").haCategory("diag").ha("d");
+  TEST_ASSERT_EQUAL_STRING("{\"cat\":\"diag\",\"dc\":\"d\"}", u.at(0).find(PKey::ha)->v.s.c_str());
+  u.label("q2", "Q2").ha("a\\\"}").haHide();
+  TEST_ASSERT_EQUAL_STRING("{\"dc\":\"a\\\\\\\"}\",\"hide\":true}", u.at(1).find(PKey::ha)->v.s.c_str());
+}
+
+void test_ha_hints_runtime_prop() {
+  Rig r; Ui& ui = r.core.ui();
+  ui.gauge("temp", "Temperature", 0, 120, "°C").ha("temperature", "measurement");
+  ui.button("erase", "Erase").haHide();
+  ui.label("x", "X");
+  r.open(); r.hello(); r.tr.clear();
+  // the prop carries the whole merged object, because a prop replaces the old value
+  ui.prop("temp").haCategory("diag");
+  JsonDocument p = r.tr.last();
+  TEST_ASSERT_EQUAL_STRING("prop", p["t"]);
+  TEST_ASSERT_EQUAL_STRING("temperature", p["p"]["ha"]["dc"]);
+  TEST_ASSERT_EQUAL_STRING("measurement", p["p"]["ha"]["sc"]);
+  TEST_ASSERT_EQUAL_STRING("diag", p["p"]["ha"]["cat"]);
+  // several hint calls in one statement give one ha key, next to other props
+  ui.prop("erase").haHide(false).label("Erase all").ha("restart").haCategory("config");
+  TEST_ASSERT_EQUAL(1, countOf(r.tr.msgs[0].back(), "\"ha\":"));
+  p = r.tr.last();
+  TEST_ASSERT_EQUAL_STRING("Erase all", p["p"]["lbl"]);
+  TEST_ASSERT_FALSE(p["p"]["ha"]["hide"].as<bool>());
+  TEST_ASSERT_EQUAL_STRING("restart", p["p"]["ha"]["dc"]);
+  TEST_ASSERT_EQUAL_STRING("config", p["p"]["ha"]["cat"]);
+  ui.prop("x").ha("voltage", "measurement");
+  TEST_ASSERT_EQUAL(2, r.tr.last()["p"]["ha"].size());
+  ui.prop("nope").haHide();   // unknown id: nothing sent
+  TEST_ASSERT_EQUAL_STRING("x", r.tr.last()["id"]);
+  // a rebuild sends the props kept by the firmware
+  ui.rebuild();
+  JsonDocument d = r.tr.at(0, r.tr.find("\"rev\":2"));
+  TEST_ASSERT_EQUAL_STRING("diag", d["w"][0]["ha"]["cat"]);
+  TEST_ASSERT_EQUAL_STRING("temperature", d["w"][0]["ha"]["dc"]);
+  TEST_ASSERT_EQUAL(3, d["w"][1]["ha"].size());
+  TEST_ASSERT_EQUAL_STRING("voltage", d["w"][2]["ha"]["dc"]);
+}
+
 void test_sys_info_time_reboot_and_errors() {
   Rig r; r.open(); r.hello(); r.tr.clear();
   r.sendMsg("{\"t\":\"time\",\"unix\":1728700000,\"tz\":120}");
@@ -1206,7 +1272,7 @@ static void buildFullDemo(Ui& ui) {
   ui.page("main", "Boiler").icon("home");
   ui.header("Fake boiler");
   ui.group("sensors", "Sensors");
-  ui.gauge("temp", "Temperature", 0, 120, "°C").style("round").zone(90, 120, "#ff0000").group("sensors");
+  ui.gauge("temp", "Temperature", 0, 120, "°C").style("round").zone(90, 120, "#ff0000").group("sensors").ha("temperature", "measurement");
   ui.chart("tchart", "Temp history", 600, "°C").series("temp", "Temp", "#ff8800").series("target", "Target", "#0088ff").group("sensors");
   ui.progress("level", "Tank").group("sensors");
   ui.progress("bal", "Balance", -100, 100).center().group("sensors");
@@ -1223,7 +1289,7 @@ static void buildFullDemo(Ui& ui) {
   ui.select("mode", "Mode", {"Off", "Auto", "Manual"}).style("seg").group("control").persist().onChange([](int) {});
   ui.row("r2").group("control");
   ui.button("reset", "Reset error").hint("Clears the error latch").icon("restart_alt").row("r2").group("control").onClick([] {});
-  ui.button("erase", "Erase").color("#ff0000").row("r2").group("control").onClick([] {});
+  ui.button("erase", "Erase").color("#ff0000").row("r2").group("control").haHide().onClick([] {});
   ui.button("rename", "Rename").row("r2").group("control").onClick([] {});
   ui.button("alert", "Notify").icon("warning").group("control").onClick([] {});
   ui.button("horn", "Horn").hold().color("#ff8800").group("control").onEvent([](int) {});
@@ -1245,7 +1311,7 @@ static void buildFullDemo(Ui& ui) {
   ui.text("pw", "Password", 64).secret();
   ui.textarea("notes", "Notes", 512, 4).persist();
   ui.spacer("sp", 1, 16);
-  ui.button("reboot", "Reboot").color("#ff0000").onClick([] {});
+  ui.button("reboot", "Reboot").color("#ff0000").ha("restart").haCategory("config").onClick([] {});
 }
 
 static void buildMinimal(Ui& ui) {
@@ -1629,6 +1695,8 @@ int main() {
   RUN_TEST(test_page_filter);
   RUN_TEST(test_page_all);
   RUN_TEST(test_dialogs_props_toast_log_chart);
+  RUN_TEST(test_ha_hints_builder_and_ui);
+  RUN_TEST(test_ha_hints_runtime_prop);
   RUN_TEST(test_sys_info_time_reboot_and_errors);
   RUN_TEST(test_multiple_uis_per_transport_and_pin_override);
   RUN_TEST(test_max_clients);

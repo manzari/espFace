@@ -13,12 +13,12 @@
     "WidgetRef": {
       "title": "WidgetRef",
       "intro": "The chainable handle every builder call returns. All methods return `WidgetRef&`; the reference stays valid for the lifetime of the `Ui` (widgets are never removed).",
-      "order": ["Layout", "Appearance", "Behaviour", "Type-specific props", "Values and persistence", "Callbacks and bindings", "Other"]
+      "order": ["Layout", "Appearance", "Behaviour", "Type-specific props", "Hub hints", "Values and persistence", "Callbacks and bindings", "Other"]
     },
     "PropRef": {
       "title": "PropRef",
       "intro": "Runtime prop updates without a rebuild: `ui.prop(\"temp\").label(\"Boiler temp\").color(\"#f00\");` collects the changes and sends one `prop` message to all clients when the temporary `PropRef` goes out of scope (end of the statement). The firmware keeps mutable props so a later `ui` resend is consistent.",
-      "order": ["Props", "Visibility", "Generic", "Other"]
+      "order": ["Props", "Visibility", "Hub hints", "Generic", "Other"]
     }
   },
   "groups": {
@@ -26,7 +26,8 @@
     "EspFace::Transports": "The WebSocket server is on by default; the other transports are added by one call each and share the session logic (PIN, tokens, `ESPFACE_MAX_CLIENTS`).",
     "EspFace::Values and events": "Shortcuts for the most common runtime calls of the default UI (`face.ui()`); they return `false` when the id is unknown or the value is invalid.",
     "Ui::Builder": "Each call appends one widget; ids must match `^[A-Za-z0-9_]{1,15}$` and be unique within the UI. A `group`, `page` or `row` must be declared before the widgets that reference it.",
-    "WidgetRef::Callbacks and bindings": "Callbacks run inside `face.loop()` (or the networking task) when a client sends `set`/`ev`; keep them short."
+    "WidgetRef::Callbacks and bindings": "Callbacks run inside `face.loop()` (or the networking task) when a client sends `set`/`ev`; keep them short.",
+    "WidgetRef::Hub hints": "The optional `ha` prop tells an automation hub such as the Home Assistant integration how to map the widget to an entity; the apps and the web renderer ignore it. Calls merge into one object, and a repeated call replaces its own key."
   },
   "methods": {
     "EspFace::EspFace": { "group": "Lifecycle", "desc": "Constructs the facade; nothing starts until `begin()`.", "example": "EspFace face;" },
@@ -159,6 +160,9 @@
     "WidgetRef::series": { "group": "Type-specific props", "desc": "Adds a chart series (id used in `face.push()`), with optional label and color.", "example": "ui.chart(\"tchart\", \"Temp\", 600).series(\"temp\", \"Temp\", \"#ff8800\").series(\"target\", \"Target\");" },
     "WidgetRef::column": { "group": "Type-specific props", "desc": "Adds a table column with relative width and alignment (`left|center|right`).", "example": "ui.table(\"tbl\", \"Zones\").column(\"Zone\", 2).column(\"°C\", 1, \"right\");" },
     "WidgetRef::maxlen": { "group": "Type-specific props", "desc": "Maximum length of a text input.", "example": "ui.text(\"name\", \"Name\").maxlen(16);" },
+    "WidgetRef::ha": { "group": "Hub hints", "desc": "Device class (`dc`) and optional state class (`sc`) of the hub entity. Device classes are Home Assistant's names, lowercase `[a-z0-9_]` up to 32 characters (`temperature`, `humidity`, `battery`, `door`, `motion`, `outlet`, `restart`, ...); the state class of a numeric sensor is `measurement`, `total` or `total_increasing`. `nullptr` leaves a key unchanged.", "args": { "deviceClass": "device class in the hub's vocabulary, or nullptr", "stateClass": "`measurement`, `total`, `total_increasing`, or nullptr" }, "example": "ui.gauge(\"hum\", \"Humidity\", 0, 100, \"%\").ha(\"humidity\", \"measurement\");\nui.led(\"door\", \"Door\").ha(\"door\");" },
+    "WidgetRef::haCategory": { "group": "Hub hints", "desc": "Entity category (`cat`): `config` for settings, `diag` for diagnostic readings; hubs show these apart from the main controls.", "example": "ui.label(\"rssi\", \"Signal\", \"dBm\").ha(\"signal_strength\", \"measurement\").haCategory(\"diag\");" },
+    "WidgetRef::haHide": { "group": "Hub hints", "desc": "The hub creates no entity for this widget (`hide`), e.g. for a button that opens a dialog, which a hub never answers.", "example": "ui.button(\"erase\", \"Erase\").haHide();" },
     "WidgetRef::persist": { "group": "Values and persistence", "desc": "Stores the input value in NVS (changes are coalesced: at most one write per `ESPFACE_PERSIST_MS`, default 2 s, and pending writes are flushed before a reboot) and restores it before `begin()` returns; `onChange` fires once with the restored value. Each UI keeps its values in its own NVS namespace (`efv_<ui name>`) with the widget id as the key, so ids never clash with the library's settings or another UI.", "example": "ui.slider(\"target\", \"Target\", 20, 90).persist().onChange([](float v) { target = v; });" },
     "WidgetRef::value": { "group": "Values and persistence", "desc": "Initial value (overridden by a persisted one).", "example": "ui.slider(\"target\", \"Target\", 20, 90).value(60.0f);\nui.sw(\"pump\", \"Pump\").value(false);" },
     "WidgetRef::onChange": { "group": "Callbacks and bindings", "desc": "Called when a client sets the widget; the lambda's argument type selects the conversion: `bool`, `int`, `uint32_t`, `float`, `double`, `const String&`, `const char*` or `const Value&`.", "example": "ui.sw(\"pump\", \"Pump\").onChange([](bool on) { digitalWrite(PUMP, on); });\nui.slider(\"t\", \"Target\", 0, 100).onChange([](float v) { target = v; });\nui.text(\"name\", \"Name\").onChange([](const String& s) { name = s; });" },
@@ -182,6 +186,9 @@
     "PropRef::disabled": { "group": "Visibility", "desc": "Enable/disable the widget.", "example": "ui.prop(\"pump\").disabled(true);" },
     "PropRef::visible": { "group": "Visibility", "desc": "Show/hide the widget (same as `ui.show()`).", "example": "ui.prop(\"reset\").visible(false);" },
     "PropRef::options": { "group": "Props", "desc": "Replaces the options of a select / flags widget.", "example": "ui.prop(\"mode\").options({\"Off\", \"Eco\", \"Boost\"});" },
+    "PropRef::ha": { "group": "Hub hints", "desc": "Changes the device class and optional state class of the hub entity. The `prop` message carries the whole merged `ha` object, because a prop replaces the old value.", "example": "ui.prop(\"temp\").ha(\"temperature\", \"measurement\");" },
+    "PropRef::haCategory": { "group": "Hub hints", "desc": "Changes the entity category: `config` or `diag`.", "example": "ui.prop(\"rssi\").haCategory(\"diag\");" },
+    "PropRef::haHide": { "group": "Hub hints", "desc": "Removes (`true`) or restores (`false`) the hub entity of the widget.", "example": "ui.prop(\"erase\").haHide(false);" },
     "PropRef::str": { "group": "Generic", "desc": "Any string prop by key.", "example": "ui.prop(\"x\").str(PKey::style, \"seg\");" },
     "PropRef::num": { "group": "Generic", "desc": "Any numeric prop by key.", "example": "ui.prop(\"c\").num(PKey::win, 120);" },
     "PropRef::boolean": { "group": "Generic", "desc": "Any boolean prop by key.", "example": "ui.prop(\"c\").boolean(PKey::legend, false);" }

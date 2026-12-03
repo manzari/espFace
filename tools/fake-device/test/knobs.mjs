@@ -1,4 +1,4 @@
-// Hardening knobs: drop-every, latency, slow-ui, max-clients, flaky-auth, huge-ui, CLI parsing, hub clients with page all, no-page-all.
+// Hardening knobs: drop-every, latency, slow-ui, max-clients, flaky-auth, huge-ui, CLI parsing, hub clients with page all and ha hints, no-page-all.
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import WebSocket from "ws";
@@ -160,9 +160,15 @@ function connect(port) {
   const port = await dev.listen(0, "127.0.0.1");
   const c = await connect(port);
   c.send({ t: "hello", v: 1, client: "hub" });
+  const ui = await c.until((m) => m.t === "ui");
+  const hint = (id) => ui.w.find((w) => w.id === id)?.ha ?? {};
+  assert(hint("temp").dc === "temperature" && hint("temp").sc === "measurement" && hint("now").cat === "diag" && hint("erase").hide === true, "ui carries ha hints for hubs");
   const first = await c.until((m) => m.t === "upd");
   assert("temp" in first.v && !("notes" in first.v), "a hub starts on the first page like any client");
   assert([...dev.clients][0].kind === "hub" && dev.hubs() === 1, "hello client hub is recorded on the session");
+  dev.prop("n", { ha: { dc: "duration", cat: "config" } });
+  const hp = await c.until((m) => m.t === "prop");
+  assert(hp.id === "n" && hp.p.ha.dc === "duration" && hp.p.ha.cat === "config" && dev.widget("n").ha.dc === "duration", "prop passes ha through and keeps it for the next ui");
   assert(v.c2d({ t: "page", all: true }), "page all is a valid c2d message");
   c.send({ t: "page", all: true });
   const all = await c.until((m) => m.t === "upd");

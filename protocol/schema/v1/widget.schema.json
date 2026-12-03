@@ -17,7 +17,8 @@
     "vis": { "type": "boolean" },
     "hint": { "type": "string", "maxLength": 200 },
     "icon": { "$ref": "#/$defs/icon" },
-    "ro": { "type": "boolean" }
+    "ro": { "type": "boolean" },
+    "ha": { "$ref": "#/$defs/ha" }
   },
   "allOf": [
     { "if": { "properties": { "ty": { "const": "label" } } }, "then": { "properties": { "unit": { "$ref": "#/$defs/unit" }, "fmt": { "type": "string", "maxLength": 16 } } } },
@@ -50,6 +51,15 @@
     "unit": { "type": "string", "maxLength": 8 },
     "icon": { "type": "string", "pattern": "^[a-z0-9_]{1,32}$" },
     "opts": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "maxLength": 32 } },
+    "ha": {
+      "type": "object",
+      "properties": {
+        "dc": { "type": "string", "pattern": "^[a-z0-9_]{1,32}$" },
+        "sc": { "enum": ["measurement", "total", "total_increasing"] },
+        "cat": { "enum": ["config", "diag"] },
+        "hide": { "type": "boolean" }
+      }
+    },
     "size": {
       "oneOf": [
         { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },

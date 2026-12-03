@@ -82,6 +82,10 @@ class WidgetRef {
   WidgetRef& series(const char* id, const char* lbl = nullptr, const char* color = nullptr);
   WidgetRef& column(const char* lbl, float w = 1, const char* align = "left");
   WidgetRef& maxlen(int n) { return nump(PKey::maxlen, (float)n); }
+  // Hints for automation hubs (`ha` prop); drawing clients ignore them.
+  WidgetRef& ha(const char* deviceClass, const char* stateClass = nullptr) { if (deviceClass) haPut("dc", deviceClass); return stateClass ? haPut("sc", stateClass) : *this; }
+  WidgetRef& haCategory(const char* cat) { return cat ? haPut("cat", cat) : *this; }
+  WidgetRef& haHide(bool on = true) { return haPut("hide", nullptr, on); }
   WidgetRef& persist();
   WidgetRef& value(const Value& v);
   WidgetRef& value(bool v) { return value(Value::ofBool(v)); }
@@ -108,6 +112,7 @@ class WidgetRef {
   WidgetRef& flag(PKey k, bool on);
   WidgetRef& strp(PKey k, const char* v);
   WidgetRef& nump(PKey k, float v);
+  WidgetRef& haPut(const char* k, const char* s, bool b = false);
   WidgetRef& onChangeImpl(std::function<void(bool)> fn, bool*);
   WidgetRef& onChangeImpl(std::function<void(int)> fn, int*);
   WidgetRef& onChangeImpl(std::function<void(uint32_t)> fn, uint32_t*);
@@ -138,10 +143,15 @@ class PropRef {
   PropRef& disabled(bool v);
   PropRef& visible(bool v);
   PropRef& options(const std::vector<const char*>& opts);
+  // Changes the hub hints; the prop message carries the whole merged `ha` object.
+  PropRef& ha(const char* deviceClass, const char* stateClass = nullptr) { if (deviceClass) haPut("dc", deviceClass); return stateClass ? haPut("sc", stateClass) : *this; }
+  PropRef& haCategory(const char* cat) { return cat ? haPut("cat", cat) : *this; }
+  PropRef& haHide(bool on = true) { return haPut("hide", nullptr, on); }
   PropRef& str(PKey k, const char* v);
   PropRef& num(PKey k, float v);
   PropRef& boolean(PKey k, bool v);
  private:
+  PropRef& haPut(const char* k, const char* s, bool b = false);
   Ui* ui_;
   int idx_;
   std::vector<Prop> changes_;

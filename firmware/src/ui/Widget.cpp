@@ -9,7 +9,7 @@ static const char* const kTypes[] = {
 static const char* const kKeys[] = {
   "lbl", "grp", "page", "row", "size", "sq", "dis", "vis", "hint", "icon", "ro", "color", "hold", "on", "off", "min", "max", "step", "unit", "spin", "maxlen",
   "secret", "re", "opts", "style", "zones", "series", "win", "legend", "vals", "fold", "fmt", "center", "rows", "cap", "digits", "rgb", "mode", "src", "text",
-  "exp", "cols", "zoom"};
+  "exp", "cols", "zoom", "ha"};
 
 const char* wtypeName(WType t) { return (uint8_t)t < (uint8_t)WType::Unknown ? kTypes[(uint8_t)t] : "unknown"; }
 

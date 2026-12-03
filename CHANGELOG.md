@@ -10,6 +10,21 @@ the mobile app's store notes in `apps/mobile/`.
 
 ## [Unreleased]
 
+### Protocol
+- Optional common widget prop `ha` with `dc`, `sc`, `cat` and `hide`: a hint that tells an automation hub which
+  device class, state class and entity category a widget maps to, or to create no entity for it. Drawing clients
+  ignore it; it may also arrive in `prop`.
+
+### Firmware
+- `.ha(deviceClass, stateClass)`, `.haCategory("config"|"diag")` and `.haHide()` on a widget and on `ui.prop(id)`
+  send the `ha` hint.
+- Fixed: `tools/ci-build.sh` keeps a fork platform (ESP32-C6 on pioarduino) in its own PlatformIO core directory.
+  In a shared one the fork was picked for every board afterwards, which inflated the esp32dev builds until the
+  BleOnly example no longer fitted, and broke the C6 toolchain install.
+
+### Fake device
+- Some demo widgets carry `ha` hints, and `prop` passes `ha` through.
+
 ## [1.1.0] - 2026-12-02
 
 ### Protocol

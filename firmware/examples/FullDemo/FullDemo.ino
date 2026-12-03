@@ -1,5 +1,5 @@
 // Every widget: pages, groups, rows, persist, PIN, dialogs, props, log, chart, callbacks, extended I/O widgets,
-// plus the system features: OTA (push, URL, POST /update), NTP time, direct ntfy notifications.
+// hub hints for Home Assistant, plus the system features: OTA (push, URL, POST /update), NTP time, direct ntfy notifications.
 #include <espFace.h>
 
 EspFace face;
@@ -26,7 +26,7 @@ void setup() {
   ui.page("main", "Boiler").icon("home");
   ui.header("Fake boiler");
   ui.group("sensors", "Sensors");
-  ui.gauge("temp", "Temperature", 0, 120, "°C").style("round").zone(90, 120, "#ff0000").group("sensors");
+  ui.gauge("temp", "Temperature", 0, 120, "°C").style("round").zone(90, 120, "#ff0000").group("sensors").ha("temperature", "measurement");
   ui.chart("tchart", "Temp history", 600, "°C").series("temp", "Temp", "#ff8800").series("target", "Target", "#0088ff").group("sensors");
   ui.progress("level", "Tank").group("sensors");
   ui.progress("bal", "Balance", -100, 100).center().group("sensors");
@@ -46,7 +46,7 @@ void setup() {
   ui.row("r2").group("control");
   ui.button("reset", "Reset error").hint("Clears the error latch").icon("restart_alt").row("r2").group("control")
       .onClick([] { face.set("ok", true); face.ui().prop("temp").color("#00ff00").label("Temperature"); face.toast("info", "Error cleared"); });
-  ui.button("erase", "Erase").color("#ff0000").row("r2").group("control").onClick([] {
+  ui.button("erase", "Erase").color("#ff0000").row("r2").group("control").haHide().onClick([] {   // destructive: no entity in the hub
     face.ui().confirm("d1", "Erase all stored data?", [](bool ok, const Str&) {
       if (ok) { face.set("cycles", 0); face.toast("warn", "Erased"); } else face.toast("info", "Cancelled");
     }, "Erase");
@@ -78,7 +78,7 @@ void setup() {
   ui.text("pw", "Password", 64).secret();
   ui.textarea("notes", "Notes", 512, 4).persist();
   ui.spacer("sp", 1, 16);
-  ui.button("reboot", "Reboot").color("#ff0000").onClick([] { face.reboot(); });
+  ui.button("reboot", "Reboot").color("#ff0000").ha("restart").haCategory("config").onClick([] { face.reboot(); });
 }
 
 void loop() {

@@ -25,7 +25,7 @@ const _typed = {
 void main() {
   final vectors = loadVectors();
 
-  test('vectors are present (113 expected by the protocol suite)', () {
+  test('vectors are present (127 expected by the protocol suite)', () {
     expect(vectors.length, greaterThanOrEqualTo(100));
   });
 

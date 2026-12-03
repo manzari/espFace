@@ -1,4 +1,4 @@
-// Demo UI using every widget type; values are the initial state.
+// Demo UI using every widget type; values are the initial state. `ha` holds hub hints (ignored by drawing clients).
 export const widgets = [
   { id: "main", ty: "page", lbl: "Boiler", icon: "home" },
   { id: "io", ty: "page", lbl: "I/O", icon: "tune" },
@@ -6,24 +6,24 @@ export const widgets = [
 
   { id: "hdr", ty: "header", lbl: "Fake boiler" },
   { id: "sensors", ty: "group", lbl: "Sensors" },
-  { id: "temp", ty: "gauge", lbl: "Temperature", min: 0, max: 120, unit: "°C", style: "round", zones: [{ from: 90, to: 120, color: "#ff0000" }], grp: "sensors", ro: true },
+  { id: "temp", ty: "gauge", lbl: "Temperature", min: 0, max: 120, unit: "°C", style: "round", zones: [{ from: 90, to: 120, color: "#ff0000" }], grp: "sensors", ro: true, ha: { dc: "temperature", sc: "measurement" } },
   { id: "tchart", ty: "chart", lbl: "Temp history", series: [{ id: "temp", lbl: "Temp", color: "#ff8800" }, { id: "target", lbl: "Target", color: "#0088ff" }], win: 600, unit: "°C", legend: true, vals: true, grp: "sensors" },
   { id: "level", ty: "progress", lbl: "Tank", min: 0, max: 100, grp: "sensors" },
   { id: "bal", ty: "progress", lbl: "Balance", min: -100, max: 100, center: true, grp: "sensors" },
-  { id: "disp", ty: "display", lbl: "Pressure", digits: 5, unit: "bar", grp: "sensors" },
+  { id: "disp", ty: "display", lbl: "Pressure", digits: 5, unit: "bar", grp: "sensors", ha: { dc: "pressure", sc: "measurement" } },
   { id: "ok", ty: "led", lbl: "OK", color: "#00ff00", grp: "sensors" },
   { id: "rgb", ty: "led", lbl: "Status", rgb: true, grp: "sensors" },
-  { id: "now", ty: "clock", lbl: "Device time", fmt: "HH:mm:ss", grp: "sensors" },
+  { id: "now", ty: "clock", lbl: "Device time", fmt: "HH:mm:ss", grp: "sensors", ha: { cat: "diag" } },
 
   { id: "control", ty: "group", lbl: "Control" },
   { id: "r1", ty: "row", grp: "control" },
   { id: "pump", ty: "switch", lbl: "Pump", on: "ON", off: "OFF", row: "r1", size: 1, grp: "control" },
   { id: "target", ty: "slider", lbl: "Target", min: 20, max: 90, step: 1, unit: "°C", row: "r1", size: 3, grp: "control" },
   { id: "mode", ty: "select", lbl: "Mode", opts: ["Off", "Auto", "Manual"], style: "seg", grp: "control" },
-  { id: "n", ty: "number", lbl: "Cycles", min: 0, max: 10, step: 1, spin: true, grp: "control" },
+  { id: "n", ty: "number", lbl: "Cycles", min: 0, max: 10, step: 1, spin: true, grp: "control", ha: { cat: "config" } },
   { id: "r2", ty: "row", grp: "control" },
   { id: "reset", ty: "button", lbl: "Reset error", hint: "Clears the error latch", icon: "restart_alt", row: "r2", grp: "control" },
-  { id: "erase", ty: "button", lbl: "Erase", color: "#ff0000", hint: "Opens a confirm dialog", row: "r2", grp: "control" },
+  { id: "erase", ty: "button", lbl: "Erase", color: "#ff0000", hint: "Opens a confirm dialog", row: "r2", grp: "control", ha: { hide: true } },
   { id: "rename", ty: "button", lbl: "Rename", hint: "Opens a prompt dialog", row: "r2", grp: "control" },
   { id: "horn", ty: "button", lbl: "Horn", hold: true, color: "#ff8800", grp: "control" },
   { id: "term", ty: "log", lbl: "Log", rows: 8, cap: 200 },

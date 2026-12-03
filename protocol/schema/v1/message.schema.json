@@ -215,7 +215,7 @@
       "properties": {
         "t": { "const": "prop" },
         "id": { "$ref": "#/$defs/ident" },
-        "p": { "type": "object", "minProperties": 1, "not": { "anyOf": [ { "required": ["id"] }, { "required": ["ty"] } ] } }
+        "p": { "type": "object", "minProperties": 1, "properties": { "ha": { "$ref": "widget.schema.json#/$defs/ha" } }, "not": { "anyOf": [ { "required": ["id"] }, { "required": ["ty"] } ] } }
       }
     },
     "d2c_dlg": {
