@@ -71,7 +71,7 @@ Notes on testing:
 3. Web: component in `src/widgets/` plus the registry in `src/widgets/index.tsx`.
 4. Mobile: widget plus `lib/features/render/widgets/registry.dart`.
 5. Fake device: `src/demo-ui.mjs`.
-6. Home Assistant: `custom_components/espface/client/` (codec, models) and the widget-to-entity mapping in `entity.py` (`widget_spec`).
+6. Home Assistant: `custom_components/espface/client/` (codec, models) and the widget-to-entity mapping in `entity.py` (`widget_specs`).
 
 Additions within v1 are fine because of the ignore-unknown rule. Removing or retyping anything requires protocol v2 and a new `/r/2/` path.
 
@@ -94,7 +94,7 @@ Firmware constraints:
 - `Face.h` methods such as `enableOta()` and `ntfy()` are deliberately inline, so HTTPClient, Update, and TLS link only when a sketch calls them.
 - CI fails when Minimal's flash delta on esp32dev exceeds `firmware/footprint.budget`.
 - Per-example build tweaks go in `examples/<name>/{build_flags,lib_deps,boards,project_options}`. Per-board tweaks go in `tools/boards/<board>.{flags,options,platform}`.
-- The ESP32-C6 build depends on the pioarduino fork and is allowed to fail.
+- The ESP32-C6 build depends on the pioarduino fork and is allowed to fail. `tools/ci-build.sh` gives a fork platform its own PlatformIO core dir; in a shared one pio picks the fork for every board.
 
 **Clients mirror each other.**
 - Structure: web `session.ts`/`store.ts`/`transport/ws.ts` correspond to mobile `core/session`, `features/render/ui_store.dart`, and `core/transport/`. Both use a hello → auth → time state machine, the same jittered backoff (500 ms × 2ⁿ, ±25 %, capped at 30 s), and the same buffer bounds.
