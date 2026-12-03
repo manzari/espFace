@@ -10,7 +10,7 @@ from typing import Any
 import aiohttp
 import pytest
 
-from custom_components.espface.client import AuthStatus, ClientListener, ClientState, EspFaceClient, WsTransport, probe
+from custom_components.espface.client import AuthStatus, ClientListener, ClientState, Dialog, EspFaceClient, WsTransport, probe
 
 FAKE = os.environ.get("ESPFACE_FAKE_WS")  # --pin=1234
 DROP = os.environ.get("ESPFACE_FAKE_WS_DROP")  # --pin=1234 --drop-every 8
@@ -112,6 +112,57 @@ async def test_values_from_other_pages_after_page_all(http: aiohttp.ClientSessio
     assert "col" in client.model.values
     await until(lambda: client.page_all is True)
     assert listener.page_all == [True]
+
+
+class Recorder(ClientListener):
+    def __init__(self) -> None:
+        self.logs: list[tuple[str | None, str, str | None]] = []
+        self.toasts: list[tuple[str, str]] = []
+        self.dialogs: list[Dialog] = []
+        self.closed: list[Dialog] = []
+
+    def on_log(self, log_id: str | None, message: str, color: str | None) -> None:
+        self.logs.append((log_id, message, color))
+
+    def on_toast(self, level: str, message: str) -> None:
+        self.toasts.append((level, message))
+
+    def on_dialog(self, dialog: Dialog) -> None:
+        self.dialogs.append(dialog)
+
+    def on_dialog_closed(self, dialog: Dialog) -> None:
+        self.closed.append(dialog)
+
+
+@needs(FAKE, "ESPFACE_FAKE_WS")
+async def test_log_history_is_not_reported_and_dialogs_are_answered(http: aiohttp.ClientSession, clients: list[EspFaceClient]) -> None:
+    assert FAKE
+    token = await pin_token(http, FAKE)
+    first = Recorder()
+    a = start(clients, http, FAKE, token=token, listener=first)
+    await until(lambda: a.page_all is True)
+    await a.ev("horn", 1)
+    await until(lambda: ("term", "horn pressed", "#ff8800") in first.logs)
+
+    second = Recorder()
+    b = start(clients, http, FAKE, token=token, listener=second)
+    await until(lambda: b.page_all is True)
+    await asyncio.sleep(0.3)
+    assert second.logs == []
+    await a.ev("horn", 0)
+    await until(lambda: bool(second.logs))
+    await asyncio.sleep(0.2)
+    assert second.logs == [("term", "horn released", "#ff8800")]
+
+    await b.ev("erase")
+    await until(lambda: bool(second.dialogs))
+    dialog = second.dialogs[0]
+    assert (dialog.kind, dialog.title, dialog.message) == ("confirm", "Erase", "Erase all stored data?")
+    assert first.dialogs == [dialog]
+    await b.answer_dialog(False)
+    await until(lambda: ("info", "Erase cancelled") in second.toasts and bool(second.closed))
+    assert second.closed[0].id == dialog.id
+    await until(lambda: not a.dialogs)
 
 
 @needs(DROP, "ESPFACE_FAKE_WS_DROP")

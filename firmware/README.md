@@ -80,7 +80,7 @@ Hub hints (`ha` prop, ignored by the apps and the web renderer): `.ha(deviceClas
 | Call | Effect | cap |
 |---|---|---|
 | `face.setPin("1234")` | HMAC PIN pairing; clients can change it (`pin.set`) and revoke all tokens (`revoke`) | `pin` |
-| `face.setVersion(v).setRepo("owner/repo").setAbout(txt)` | shown on the info page; `repo` lets clients check GitHub releases (user-triggered) | `info` |
+| `face.setVersion(v).setRepo("owner/repo").setAbout(txt)` | shown on the info page; `repo` lets clients check GitHub releases (opt-in in every client) | `info` |
 | `face.wifi().autoConnect()` | stored credentials, else captive AP; clients get `wifi.scan` (async, deduplicated, sorted by RSSI) and `wifi.set` (stores the credentials, pushes `wifi.status` connecting/connected/failed, AP stays up during the attempt and falls back to AP on failure) | `wifi` |
 | `face.enableOta(true)` | OTA push over WebSocket binary frames (`ota.begin` size/md5 -> chunks -> `ota.progress` every 500 ms -> MD5 verified -> `ota.done`, reboot after 1 s), `ota.url` download, and `POST /update` (raw body or multipart; needs `?tok=<session token>` or `Authorization: Bearer <token>` when a PIN is set) | `ota`, `otaurl` |
 | `face.setOtaCaCert(pem)` | CA certificate for https downloads and ntfy; without it https is used **unverified** (`setInsecure`) | |

@@ -1,0 +1,23 @@
+{
+  "entity": {
+    "event": {
+      "notification": {
+        "default": "mdi:message-badge-outline"
+      },
+      "dialog": {
+        "default": "mdi:message-question-outline"
+      },
+      "console": {
+        "default": "mdi:console"
+      },
+      "log": {
+        "default": "mdi:text-box-outline"
+      }
+    }
+  },
+  "services": {
+    "answer_dialog": {
+      "service": "mdi:message-reply-text-outline"
+    }
+  }
+}

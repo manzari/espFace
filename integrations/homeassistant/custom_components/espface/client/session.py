@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -14,7 +15,8 @@ from typing import Any
 from . import codec
 from .auth import hmac_pin
 from .backoff import backoff_delay
-from .models import DeviceState, UiModel
+from .codec import is_number
+from .models import DeviceState, Dialog, OtaState, UiModel
 from .transport import Transport, TransportClosed
 
 _LOGGER = logging.getLogger(__name__)
@@ -25,6 +27,11 @@ IDLE_TIMEOUT = 50.0
 INFO_INTERVAL = 60.0
 # A device without `page all` answers err 6 right away; silence this long counts as support.
 PAGE_ALL_SETTLE = 5.0
+# The device pushes ota.progress at least every few seconds; this much silence fails the update.
+OTA_IDLE_TIMEOUT = 60.0
+DIALOG_CAP = 10
+LOG_DEDUPE = 64
+TOAST_LEVELS = ("info", "warn", "err")
 
 
 class AuthStatus(StrEnum):
@@ -56,6 +63,10 @@ class ClientState(StrEnum):
 
 class NotConnected(ConnectionError):
     """No authenticated session to send on."""
+
+
+class NoDialog(LookupError):
+    """No open dialog matches the request."""
 
 
 def _int(value: Any) -> int | None:
@@ -164,6 +175,24 @@ class ClientListener:
     def on_auth_failed(self, result: HandshakeResult) -> None:
         """The stored token was rejected; the loop has stopped."""
 
+    def on_points(self, chart_id: str, series_id: str) -> None:
+        """A `pts` message brought a newer point for this series (UiModel.charts)."""
+
+    def on_toast(self, level: str, message: str) -> None:
+        """A `toast`; level is info, warn or err."""
+
+    def on_log(self, log_id: str | None, message: str, color: str | None) -> None:
+        """A live `log` line (log_id None: device console). History replayed on connect is not reported."""
+
+    def on_dialog(self, dialog: Dialog) -> None:
+        """A dialog opened. A dialog that was already open before a reconnect is not reported again."""
+
+    def on_dialog_closed(self, dialog: Dialog) -> None:
+        """A known dialog was closed by the device, or turned out closed after a reconnect."""
+
+    def on_ota(self, ota: OtaState | None) -> None:
+        """Firmware update progress or result changed (EspFaceClient.ota)."""
+
 
 def local_clock() -> tuple[int, int]:
     now = time.time()
@@ -201,11 +230,19 @@ class EspFaceClient:
         self.page_all: bool | None = None
         self.sessions = 0
         self.last_auth: HandshakeResult | None = None
+        self.dialogs: dict[str, Dialog] = {}
+        self.ota: OtaState | None = None
         self._transport: Transport | None = None
         self._stopping = False
         self._run_task: asyncio.Task[None] | None = None
         self._session_tasks: set[asyncio.Task[Any]] = set()
         self._settle: asyncio.TimerHandle | None = None
+        self._ota_changed = asyncio.Event()
+        # Replay window: from hello until the device answered `page all`; see _on_log and _end_replay.
+        self._replaying = False
+        self._upds = 0
+        self._stale_dialogs: set[str] = set()
+        self._log_seen: dict[str, deque[tuple[float, str]]] = {}
 
     @property
     def connected(self) -> bool:
@@ -261,6 +298,47 @@ class EspFaceClient:
     async def sys(self, cmd: str, **extra: Any) -> None:
         await self.send(codec.sys(cmd, **extra))
 
+    def open_dialog(self, dialog_id: str | None = None) -> Dialog | None:
+        """The open dialog with this id, or the newest open one."""
+        if dialog_id is None:
+            return next(reversed(self.dialogs.values()), None)
+        return self.dialogs.get(dialog_id)
+
+    async def answer_dialog(self, ok: bool, value: str | None = None, dialog_id: str | None = None) -> Dialog:
+        """Answer an open dialog. A confirmed prompt without value sends the dialog's default."""
+        if not self.connected:
+            raise NotConnected("device not connected")
+        dialog = self.open_dialog(dialog_id)
+        if dialog is None:
+            raise NoDialog(dialog_id)
+        text = None
+        if dialog.kind == "prompt" and ok:
+            text = value if value is not None else dialog.default or ""
+        await self.send(codec.dlg_answer(dialog.id, ok, text))
+        return dialog
+
+    async def ota_url(self, url: str, idle_timeout: float = OTA_IDLE_TIMEOUT) -> OtaState:
+        """Send `sys ota.url` and wait until the device reports the result; fails after `idle_timeout` s of silence."""
+        self.ota = OtaState()
+        self._ota_changed.clear()
+        try:
+            await self.sys("ota.url", url=url)
+        except BaseException:
+            self.ota = None
+            raise
+        self._notify(self.listener.on_ota, self.ota)
+        while True:
+            current = self.ota
+            if current is None:
+                return OtaState(done=True, ok=False, msg="aborted")
+            if current.done:
+                return current
+            self._ota_changed.clear()
+            try:
+                await asyncio.wait_for(self._ota_changed.wait(), idle_timeout)
+            except TimeoutError:
+                self._set_ota(OtaState(pct=current.pct, done=True, ok=False, msg="timeout"))
+
     # ---- one connection -------------------------------------------------
 
     async def _session_once(self) -> tuple[bool, HandshakeResult | None]:
@@ -301,6 +379,7 @@ class EspFaceClient:
     async def _traffic(self, transport: Transport) -> None:
         self.sessions += 1
         self.page_all = None
+        self._begin_replay()
         self._set_state(ClientState.READY)
         unix, tz = self._clock()
         await transport.send(codec.encode(codec.time_msg(unix, tz)))
@@ -322,6 +401,9 @@ class EspFaceClient:
         for task in list(self._session_tasks):
             task.cancel()
         self._session_tasks.clear()
+        self._replaying = False
+        if self.ota is not None and not self.ota.done:
+            self._set_ota(OtaState(pct=self.ota.pct, done=True, ok=False, msg="connection lost"))
 
     async def _poll_info(self, transport: Transport) -> None:
         with contextlib.suppress(TransportClosed, codec.MessageTooLarge):
@@ -331,6 +413,7 @@ class EspFaceClient:
 
     def _page_all_settled(self) -> None:
         self._settle = None
+        self._end_replay()
         if self.page_all is None:
             self._set_page_all(True)
 
@@ -343,31 +426,159 @@ class EspFaceClient:
         self.page_all = supported
         self._notify(self.listener.on_page_all, supported)
 
+    # ---- replay on connect ---------------------------------------------------
+    # After hello the device sends ui, upd, its log history and the open dialogs, all before it reads
+    # our `page all`. Its answer (a second upd, or err 6 from firmware 1.0.0) ends the replay window.
+
+    def _begin_replay(self) -> None:
+        self._replaying = True
+        self._upds = 0
+        self._stale_dialogs = set(self.dialogs)
+        self._log_seen.clear()
+
+    def _end_replay(self) -> None:
+        if not self._replaying:
+            return
+        self._replaying = False
+        stale, self._stale_dialogs = self._stale_dialogs, set()
+        for did in stale:
+            if (dialog := self.dialogs.pop(did, None)) is not None:
+                self._notify(self.listener.on_dialog_closed, dialog)
+
+    def _now_ms(self) -> float:
+        return time.time() * 1000
+
+    def _to_wall(self, ts: float) -> float:
+        return self.device.clock.to_wall(ts, self._now_ms())
+
+    # ---- dispatch -------------------------------------------------------------
+
     def _dispatch(self, msg: dict[str, Any]) -> None:
-        """hello, auth, dlg, toast, log, pts and unknown types are ignored; dialogs are never answered."""
+        """hello, auth and unknown types are ignored. Dialogs are reported, never answered on their own."""
         kind = msg["t"]
         if kind == "ui":
             if self.model.apply_ui(msg):
                 self._notify(self.listener.on_ui)
         elif kind == "upd":
+            self._upds += 1
+            if self._upds >= 2:
+                self._end_replay()
             if ids := self.model.apply_upd(msg):
                 self._notify(self.listener.on_values, ids)
         elif kind == "prop":
             if (wid := self.model.apply_prop(msg)) is not None:
                 self._notify(self.listener.on_prop, wid)
+        elif kind == "pts":
+            if (hit := self.model.apply_pts(msg, self._to_wall)) is not None:
+                self._notify(self.listener.on_points, *hit)
+        elif kind == "toast":
+            self._on_toast(msg)
+        elif kind == "log":
+            self._on_log(msg)
+        elif kind == "dlg":
+            self._on_dlg(msg)
         elif kind == "sys":
-            if msg.get("cmd") == "info":
+            cmd = msg.get("cmd")
+            if cmd == "info":
                 self.device.apply_info(msg)
                 self._notify(self.listener.on_info)
+            elif isinstance(cmd, str) and cmd.startswith("ota"):
+                self._on_ota(cmd, msg)
         elif kind == "err":
             self._on_err(msg)
+
+    def _on_toast(self, msg: dict[str, Any]) -> None:
+        text = msg.get("msg")
+        if text is None or isinstance(text, (dict, list)):
+            return
+        level = msg.get("lvl")
+        self._notify(self.listener.on_toast, level if level in TOAST_LEVELS else "info", str(text))
+
+    def _on_log(self, msg: dict[str, Any]) -> None:
+        text = msg.get("msg")
+        if not isinstance(text, str):
+            return
+        log_id = msg.get("id") if isinstance(msg.get("id"), str) and msg.get("id") else None
+        color = msg.get("c") if isinstance(msg.get("c"), str) and msg.get("c") else None
+        ts = msg.get("ts")
+        if is_number(ts):
+            # History is stamped before the hello that opened this session (PROTOCOL.md 3.2).
+            if self._replaying and self._to_wall(ts) <= self.device.hello_at:
+                return
+            if log_id is not None:
+                # Same line twice, as a device that replays on rebuild sends it (store.ts onLog).
+                seen = self._log_seen.setdefault(log_id, deque(maxlen=LOG_DEDUPE))
+                if (ts, text) in seen:
+                    return
+                seen.append((ts, text))
+        self._notify(self.listener.on_log, log_id, text, color)
+
+    def _on_dlg(self, msg: dict[str, Any]) -> None:
+        did = msg.get("id")
+        if not isinstance(did, str) or not did:
+            return
+        if msg.get("close"):
+            self._stale_dialogs.discard(did)
+            if (closed := self.dialogs.pop(did, None)) is not None:
+                self._notify(self.listener.on_dialog_closed, closed)
+            return
+        kind = msg.get("kind")
+        if kind not in ("confirm", "prompt"):
+            return
+        title, default, timeout = msg.get("title"), msg.get("def"), msg.get("timeout")
+        dialog = Dialog(
+            id=did,
+            kind=kind,
+            message=msg["msg"] if isinstance(msg.get("msg"), str) else "",
+            title=title if isinstance(title, str) and title else None,
+            default=default if isinstance(default, str) else None,
+            timeout=int(timeout) if is_number(timeout) and timeout >= 0 else 60,
+        )
+        if (old := self.dialogs.get(did)) is not None:
+            if did not in self._stale_dialogs:
+                return
+            self._stale_dialogs.discard(did)
+            if old.same_as(dialog):
+                self.dialogs[did] = dialog
+                return
+            del self.dialogs[did]
+            self._notify(self.listener.on_dialog_closed, old)
+        while len(self.dialogs) >= DIALOG_CAP:
+            self.dialogs.pop(next(iter(self.dialogs)))
+        self.dialogs[did] = dialog
+        self._notify(self.listener.on_dialog, dialog)
+
+    def _on_ota(self, cmd: str, msg: dict[str, Any]) -> None:
+        """Mirrors store.ts onSys for ota.*; ota.url answers with ok before the download starts."""
+        prev = self.ota.pct if self.ota is not None else 0
+        text = msg.get("msg") if isinstance(msg.get("msg"), str) else None
+        if cmd == "ota.progress":
+            pct = msg.get("pct")
+            self._set_ota(OtaState(pct=max(0, min(100, int(pct))) if is_number(pct) else 0))
+        elif cmd == "ota.done":
+            ok = bool(msg.get("ok"))
+            self._set_ota(OtaState(pct=100 if ok else prev, done=True, ok=ok, msg=text))
+        elif cmd in ("ota.begin", "ota.url"):
+            self._set_ota(OtaState(done=True, ok=False, msg=text) if msg.get("ok") is False else OtaState())
+        elif cmd == "ota.abort":
+            self._set_ota(None)
+
+    def _set_ota(self, ota: OtaState | None) -> None:
+        self.ota = ota
+        self._ota_changed.set()
+        self._notify(self.listener.on_ota, ota)
 
     def _on_err(self, msg: dict[str, Any]) -> None:
         code, ref = msg.get("code"), msg.get("ref")
         if code == codec.ERR_UNKNOWN_ID and ref == "page":
+            self._end_replay()
             self._set_page_all(False)
         elif code == codec.ERR_BAD_VALUE and ref == "set":
             _LOGGER.warning("device %s rejected a value: %s", self.device.device_id, msg.get("msg", "bad value"))
+        elif code == codec.ERR_OTA or (isinstance(ref, str) and ref.startswith("ota")):
+            prev = self.ota.pct if self.ota is not None else 0
+            text = msg.get("msg") if isinstance(msg.get("msg"), str) else None
+            self._set_ota(OtaState(pct=prev, done=True, ok=False, msg=text or f"error {code}"))
         else:
             _LOGGER.debug("device error %s (%s): %s", code, ref, msg.get("msg"))
 

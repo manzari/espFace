@@ -1,0 +1,20 @@
+answer_dialog:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espface
+    ok:
+      required: true
+      default: true
+      selector:
+        boolean:
+    value:
+      example: "Kitchen boiler"
+      selector:
+        text:
+    dialog_id:
+      example: "d1"
+      selector:
+        text:

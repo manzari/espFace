@@ -67,7 +67,7 @@ The device POSTs directly to the ntfy server, one FreeRTOS task per message, so 
 
 `face.setVersion("1.0.0").setRepo("owner/repo").setAbout("text")` fills the info page together with chip, heap, uptime, IP, SSID, RSSI, MAC, client count and the reset reason (`ota`, `button`, `panic`, `power`, `wdt`, `sw`, `brownout`, `other`). An OTA reboot leaves a marker in NVS so it reads `ota`.
 
-When a repo is set, the info card offers a release check. It is opt-in and only runs when the user presses the button: the client asks GitHub for the latest release, compares the tag with `fw` and offers the first `.bin` asset through `ota.url`. It needs internet on the client and on the device.
+When a repo is set, the info card offers a release check. It is opt-in and only runs when the user presses the button: the client asks GitHub for the latest release, compares the tag with `fw` and offers the first `.bin` asset through `ota.url`. It needs internet on the client and on the device. The [Home Assistant integration](/guide/home-assistant) does the same check through a firmware update entity that is disabled by default; once enabled it asks GitHub every 6 hours.
 
 ## Reboot
 

@@ -16,6 +16,7 @@ ERR_BAD_PIN = 5
 ERR_UNKNOWN_ID = 6
 ERR_BAD_VALUE = 7
 ERR_BUSY = 9
+ERR_OTA = 10
 
 
 class MessageTooLarge(ValueError):
@@ -73,6 +74,14 @@ def ev(widget_id: str, value: int | str | None = None) -> dict[str, Any]:
 
 def sys(cmd: str, **extra: Any) -> dict[str, Any]:
     return {"t": "sys", "cmd": cmd, **extra}
+
+
+def dlg_answer(dialog_id: str, ok: bool, value: str | None = None) -> dict[str, Any]:
+    """C→D answer to a dialog; `v` only for a prompt confirmed with ok."""
+    msg: dict[str, Any] = {"t": "dlg", "id": dialog_id, "ok": bool(ok)}
+    if ok and value is not None:
+        msg["v"] = value
+    return msg
 
 
 def normalize_number(value: Any) -> Any:

@@ -33,10 +33,19 @@ class Transport(ABC):
         """Close the connection; safe to call more than once."""
 
 
-def ws_url(host: str, port: int) -> str:
+def _netloc(host: str, port: int) -> str:
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
-    return f"ws://{host}:{port}/ws"
+    return f"{host}:{port}"
+
+
+def ws_url(host: str, port: int) -> str:
+    return f"ws://{_netloc(host, port)}/ws"
+
+
+def base_url(host: str, port: int) -> str:
+    """The device page, which the web renderer resolves relative URLs against."""
+    return f"http://{_netloc(host, port)}/"
 
 
 class WsTransport(Transport):

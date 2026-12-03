@@ -62,6 +62,56 @@
     }
   },
   "entity": {
+    "event": {
+      "notification": {
+        "name": "Notification",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "info": "Info",
+              "warn": "Warning",
+              "err": "Error"
+            }
+          }
+        }
+      },
+      "dialog": {
+        "name": "Dialog",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "confirm": "Confirm",
+              "prompt": "Prompt",
+              "closed": "Closed"
+            }
+          }
+        }
+      },
+      "console": {
+        "name": "Console",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "line": "Line"
+            }
+          }
+        }
+      },
+      "log": {
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "line": "Line"
+            }
+          }
+        }
+      }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
+    },
     "sensor": {
       "rssi": {
         "name": "Wi-Fi signal"
@@ -99,6 +149,51 @@
     },
     "too_large": {
       "message": "The value is too large to send to the device (2048 bytes per message)."
+    },
+    "invalid_device": {
+      "message": "Device {device_id} is not an espFace device."
+    },
+    "device_offline": {
+      "message": "{name} is not connected, so its dialogs cannot be answered."
+    },
+    "no_dialog": {
+      "message": "{name} has no open dialog."
+    },
+    "unknown_dialog": {
+      "message": "{name} has no open dialog with the id {dialog_id}."
+    },
+    "stream_failed": {
+      "message": "Could not get an image from the stream of {name}."
+    },
+    "no_firmware_asset": {
+      "message": "The latest release has no .bin firmware image to install."
+    },
+    "ota_failed": {
+      "message": "The firmware update of {name} failed: {message}"
+    }
+  },
+  "services": {
+    "answer_dialog": {
+      "name": "Answer dialog",
+      "description": "Answers a confirm or prompt dialog that an espFace device has open. Home Assistant never answers dialogs on its own.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The espFace device that shows the dialog."
+        },
+        "ok": {
+          "name": "OK",
+          "description": "Confirm (on) or cancel (off) the dialog."
+        },
+        "value": {
+          "name": "Value",
+          "description": "Text for a prompt dialog. Ignored for confirm dialogs and when cancelling; a confirmed prompt without value sends the dialog's default."
+        },
+        "dialog_id": {
+          "name": "Dialog ID",
+          "description": "Which dialog to answer, as in the dialog_id attribute of the Dialog event. Default: the newest open dialog."
+        }
+      }
     }
   },
   "issues": {
