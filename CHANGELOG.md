@@ -83,5 +83,5 @@ First public release. Protocol v1 is stable; the hosted web renderer at `/r/1/` 
 - Forgejo Actions CI for protocol, firmware (native + chip matrix), web, docs and app; tag-triggered release workflow.
 
 [Unreleased]: https://git.hauptstadt.monster/manzari/espFace/compare/v1.1.0...main
-[1.1.0]: https://git.hauptstadt.monster/manzari/espFace/compare/v1.0.0...v1.1.0
+[1.1.0]: https://git.hauptstadt.monster/manzari/espFace/releases/tag/v1.1.0
 [1.0.0]: https://git.hauptstadt.monster/manzari/espFace/releases/tag/v1.0.0
