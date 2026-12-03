@@ -22,6 +22,25 @@ static void appendToRawArray(Widget& w, PKey k, const Str& itemJson) {
   }
 }
 
+// Sets key k of the raw JSON object o to string s (bool b when s is null); an earlier k is dropped.
+static void objPut(Value& o, const char* k, const char* s, bool b) {
+  Str out = "{";
+  const char* p = o.type == Value::Raw ? o.s.c_str() + 1 : "";
+  while (*p == '"') {
+    const char* e = strchr(p + 1, '"');
+    size_t n = (size_t)(e - p - 1);
+    bool same = n == strlen(k) && !strncmp(p + 1, k, n);
+    e += 2;
+    if (*e == '"') { for (e++; *e != '"'; e++) if (*e == '\\') e++; e++; }
+    else while (*e != ',' && *e != '}') e++;
+    if (!same) { while (p < e) out += *p++; out += ','; }
+    p = e + (*e == ',');
+  }
+  { StrSink sink(out); JsonWriter jw(sink); jw.key(k); if (s) jw.str(s); else jw.boolean(b); }
+  out += '}';
+  o = Value::ofRaw(out);
+}
+
 // ---- builder --------------------------------------------------------------
 WidgetRef Ui::push_(WType ty, const char* id, const char* lbl) {
   Widget w;
@@ -146,6 +165,12 @@ WidgetRef& WidgetRef::column(const char* lbl, float w, const char* align) {
   { JsonWriter jw(sink); jw.beginObj(); jw.kv("lbl", lbl); jw.kv("w", w); if (align) jw.kv("align", align); jw.endObj(); }
   appendToRawArray(ui_->w_[idx_], PKey::cols, item); return *this;
 }
+WidgetRef& WidgetRef::haPut(const char* k, const char* s, bool b) {
+  Widget& w = ui_->w_[idx_];
+  Prop* p = w.find(PKey::ha);
+  if (!p) { w.props.push_back({PKey::ha, Value()}); p = &w.props.back(); }
+  objPut(p->v, k, s, b); return *this;
+}
 WidgetRef& WidgetRef::persist() {
   Widget& w = ui_->w_[idx_];
   if (!w.has(Widget::HasValue) || w.has(Widget::Output)) return *this;
@@ -185,6 +210,16 @@ PropRef& PropRef::options(const std::vector<const char*>& opts) {
   changes_.push_back({PKey::opts, Value::ofRaw(jsonStrArray(opts))});
   if (idx_ >= 0) ui_->w_[idx_].nopts = (uint8_t)opts.size();
   return *this;
+}
+PropRef& PropRef::haPut(const char* k, const char* s, bool b) {
+  Prop* c = nullptr;
+  for (auto& x : changes_) if (x.k == PKey::ha) c = &x;
+  if (!c) {
+    const Prop* cur = idx_ >= 0 ? ui_->w_[idx_].find(PKey::ha) : nullptr;
+    changes_.push_back({PKey::ha, cur ? cur->v : Value()});
+    c = &changes_.back();
+  }
+  objPut(c->v, k, s, b); return *this;
 }
 PropRef::~PropRef() {
   if (idx_ < 0 || (changes_.empty() && !visSet_)) return;

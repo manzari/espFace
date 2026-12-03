@@ -55,6 +55,8 @@ Every method returns a `WidgetRef` for chaining. Widgets declared after `page()`
 
 Common chain modifiers: `.group(id)`, `.page(id)`, `.row(id)`, `.size(w, h=0)`, `.square()`, `.disabled()`, `.readOnly()`, `.hint(text)`, `.icon(name)`, `.color(hex)`, `.unit(u)`, `.range(min, max)`, `.step(s)`, `.value(v)`, `.persist()` (NVS, restored before `setup()` returns), `.bind(var)` (two-way with a `bool`/`int`/`float`/`String`), `.onChange(lambda)` (argument type picks the conversion: `bool`, `int`, `uint32_t`, `float`, `const String&`, `const Value&`).
 
+Hub hints (`ha` prop, ignored by the apps and the web renderer): `.ha(deviceClass, stateClass=0)`, `.haCategory(cat)` and `.haHide()` tell an automation hub such as the Home Assistant integration how to map the widget to an entity. `deviceClass` uses Home Assistant's names (`temperature`, `humidity`, `battery`, `door`, `outlet`, `restart`, …, lowercase `[a-z0-9_]`), `stateClass` is `measurement`, `total` or `total_increasing`, `cat` is `config` or `diag`, and `.haHide()` means no entity at all (useful for buttons that open a dialog, which a hub never answers). Example: `ui.gauge("hum", "Humidity", 0, 100, "%").ha("humidity", "measurement");`. `ui.prop(id)` has the same three calls.
+
 ## Runtime
 
 | Call | Effect |
@@ -65,7 +67,7 @@ Common chain modifiers: `.group(id)`, `.page(id)`, `.row(id)`, `.size(w, h=0)`, 
 | `face.push(chart, series, v)` | chart point |
 | `face.log(msg)` / `face.log(id, msg, color)` | log line, optionally to one log widget |
 | `face.toast(lvl, msg)` | `info`, `warn`, `err` toast on all clients |
-| `face.ui().prop(id).label(..).color(..).src(..).min(..).disabled(..).visible(..).options({..})` | runtime prop change without rebuild |
+| `face.ui().prop(id).label(..).color(..).src(..).min(..).disabled(..).visible(..).options({..}).ha(..)` | runtime prop change without rebuild |
 | `face.ui().show(id, bool)` | hide/show |
 | `face.ui().confirm(id, msg, cb)` / `prompt(id, msg, cb, def)` | dialogs on all clients, first answer wins |
 | `face.ui().rebuild()` | resend the UI after structural changes |

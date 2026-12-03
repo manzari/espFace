@@ -4,6 +4,8 @@
   { "name": "prop disable and range", "dir": "d2c", "msg": { "t": "prop", "id": "target", "p": { "dis": true, "max": 150 } } },
   { "name": "prop empty rejected", "dir": "d2c", "valid": false, "msg": { "t": "prop", "id": "temp", "p": {} } },
   { "name": "prop cannot change type", "dir": "d2c", "valid": false, "msg": { "t": "prop", "id": "temp", "p": { "ty": "label" } } },
+  { "name": "prop ha", "dir": "d2c", "msg": { "t": "prop", "id": "temp", "p": { "ha": { "dc": "temperature", "sc": "measurement", "cat": "diag" } } } },
+  { "name": "prop ha category outside the enum", "dir": "d2c", "valid": false, "msg": { "t": "prop", "id": "temp", "p": { "ha": { "cat": "diagnostic" } } } },
   { "name": "dlg confirm", "dir": "d2c", "msg": { "t": "dlg", "id": "d1", "kind": "confirm", "msg": "Shut down pump?", "title": "Pump" } },
   { "name": "dlg prompt with default and timeout", "dir": "d2c", "msg": { "t": "dlg", "id": "d2", "kind": "prompt", "msg": "New name", "def": "Boiler", "timeout": 120 } },
   { "name": "dlg close", "dir": "d2c", "msg": { "t": "dlg", "id": "d1", "close": true } },

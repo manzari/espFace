@@ -14,7 +14,7 @@ enum class WType : uint8_t {
 enum class PKey : uint8_t {
   lbl, grp, page, row, size, sq, dis, vis, hint, icon, ro, color, hold, on, off, min, max, step, unit, spin, maxlen,
   secret, re, opts, style, zones, series, win, legend, vals, fold, fmt, center, rows, cap, digits, rgb, mode, src, text,
-  exp, cols, zoom, _count
+  exp, cols, zoom, ha, _count
 };
 
 const char* wtypeName(WType t);

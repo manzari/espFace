@@ -212,6 +212,9 @@ D→C `{"t":"err","code":3,"msg":"unauthorized","ref":"set"}`
 | `icon` | string | icon name from the shared set |
 | `ro` | bool | read-only: rendered but not settable |
 | `color` | string | accent color, only on types that list it |
+| `ha` | object | hint for automation hubs, see below |
+
+`ha` tells an automation hub such as the Home Assistant integration how to map the widget to an entity; drawing clients ignore it. It holds any subset of `dc` (string of 1 to 32 characters `[a-z0-9_]`: the device class in the hub's vocabulary, e.g. `humidity`, `battery`, `door`, `motion`, `outlet`), `sc` (state class of a numeric sensor: `measurement`, `total` or `total_increasing`), `cat` (entity category: `config` or `diag`) and `hide` (bool; `true`: the hub creates no entity for this widget). Unknown keys inside `ha` are ignored. `ha` may also arrive in `prop`; like every prop it replaces the earlier value as a whole, so the device sends the complete object.
 
 Layout: pages → group cards → rows → widgets, in declaration order. A `group`, `page` or `row` widget must be declared before the widgets that reference it. Page, fold and scroll state live in the client.
 

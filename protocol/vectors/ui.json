@@ -45,5 +45,17 @@
   { "name": "ui bad color", "dir": "d2c", "valid": false, "msg": { "t": "ui", "rev": 1, "w": [ { "id": "b", "ty": "button", "color": "red" } ] } },
   { "name": "ui size tuple", "dir": "d2c", "msg": { "t": "ui", "rev": 1, "w": [ { "id": "s", "ty": "spacer", "size": [2, 16] } ] } },
   { "name": "ui unknown widget type still valid (ignore rule)", "dir": "d2c", "msg": { "t": "ui", "rev": 1, "w": [ { "id": "z", "ty": "hologram", "lbl": "future" } ] } },
-  { "name": "ui missing rev", "dir": "d2c", "valid": false, "msg": { "t": "ui", "w": [] } }
+  { "name": "ui missing rev", "dir": "d2c", "valid": false, "msg": { "t": "ui", "w": [] } },
+  { "name": "ui ha device class", "dir": "d2c", "msg": { "t": "ui", "rev": 1, "w": [ { "id": "hum", "ty": "label", "lbl": "Humidity", "unit": "%", "ha": { "dc": "humidity" } } ] } },
+  { "name": "ui ha state class", "dir": "d2c", "msg": { "t": "ui", "rev": 1, "w": [ { "id": "energy", "ty": "label", "lbl": "Energy", "unit": "kWh", "ha": { "sc": "total_increasing" } } ] } },
+  { "name": "ui ha category", "dir": "d2c", "msg": { "t": "ui", "rev": 1, "w": [ { "id": "rssi", "ty": "label", "lbl": "Signal", "unit": "dBm", "ha": { "cat": "diag" } } ] } },
+  { "name": "ui ha hide", "dir": "d2c", "msg": { "t": "ui", "rev": 1, "w": [ { "id": "erase", "ty": "button", "lbl": "Erase", "ha": { "hide": true } } ] } },
+  { "name": "ui ha all keys", "dir": "d2c", "msg": { "t": "ui", "rev": 1, "w": [ { "id": "bat", "ty": "gauge", "lbl": "Battery", "min": 0, "max": 100, "unit": "%", "ha": { "dc": "battery", "sc": "measurement", "cat": "diag", "hide": false } } ] } },
+  { "name": "ui ha empty object", "dir": "d2c", "msg": { "t": "ui", "rev": 1, "w": [ { "id": "door", "ty": "led", "lbl": "Door", "ha": {} } ] } },
+  { "name": "ui ha unknown key ignored", "dir": "d2c", "msg": { "t": "ui", "rev": 1, "w": [ { "id": "plug", "ty": "switch", "lbl": "Plug", "ha": { "dc": "outlet", "future": 1 } } ] } },
+  { "name": "ui ha as string", "dir": "d2c", "valid": false, "msg": { "t": "ui", "rev": 1, "w": [ { "id": "hum", "ty": "label", "ha": "humidity" } ] } },
+  { "name": "ui ha state class outside the enum", "dir": "d2c", "valid": false, "msg": { "t": "ui", "rev": 1, "w": [ { "id": "hum", "ty": "label", "ha": { "sc": "average" } } ] } },
+  { "name": "ui ha category outside the enum", "dir": "d2c", "valid": false, "msg": { "t": "ui", "rev": 1, "w": [ { "id": "rssi", "ty": "label", "ha": { "cat": "diagnostic" } } ] } },
+  { "name": "ui ha hide as a number", "dir": "d2c", "valid": false, "msg": { "t": "ui", "rev": 1, "w": [ { "id": "erase", "ty": "button", "ha": { "hide": 1 } } ] } },
+  { "name": "ui ha empty device class", "dir": "d2c", "valid": false, "msg": { "t": "ui", "rev": 1, "w": [ { "id": "hum", "ty": "label", "ha": { "dc": "" } } ] } }
 ]

@@ -5,6 +5,12 @@ Project-wide notes: https://git.hauptstadt.monster/manzari/espFace/src/branch/ma
 
 ## [Unreleased]
 
+### Added
+- Hub hints: `.ha(deviceClass, stateClass)`, `.haCategory("config"|"diag")` and `.haHide()` on a widget, and the
+  same calls on `ui.prop(id)`, send the new optional `ha` prop (protocol v1 addition). Automation hubs such as the
+  Home Assistant integration use it for the entity's device class, state class and category, or create no entity;
+  the apps and the web renderer ignore it.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added
