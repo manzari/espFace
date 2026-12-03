@@ -42,6 +42,9 @@ the mobile app's store notes in `apps/mobile/`.
 - The `ha` hint sets device class, state class and category of an entity, or hides it.
 - Firmware update entity for sketches that name a GitHub repository: latest release as the available version,
   install through `ota.url`. It is disabled by default and contacts GitHub only once enabled.
+- Experimental Bluetooth LE transport through Home Assistant's Bluetooth adapters and ESPHome proxies: discovery
+  by the espFace service, a network or Bluetooth choice when adding by hand, reconnect on the next advertisement.
+  Tested against simulated devices only. It needs firmware with the BLE packet fix above.
 
 ## [1.1.0] - 2026-12-02
 

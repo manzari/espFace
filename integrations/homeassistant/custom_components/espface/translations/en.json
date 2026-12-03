@@ -4,6 +4,14 @@
     "step": {
       "user": {
         "title": "Add an espFace device",
+        "description": "How does Home Assistant reach the device?",
+        "menu_options": {
+          "network": "Network (Wi-Fi or Ethernet)",
+          "ble": "Bluetooth (experimental)"
+        }
+      },
+      "network": {
+        "title": "Add an espFace device",
         "description": "Enter the address of the device. It serves its UI at ws://host:port/ws.",
         "data": {
           "host": "Host",
@@ -14,9 +22,20 @@
           "port": "HTTP port of the device, 80 unless the sketch changed it."
         }
       },
+      "ble": {
+        "title": "Add a Bluetooth device",
+        "description": "espFace devices that a Bluetooth adapter or proxy of Home Assistant can connect to. Bluetooth support is experimental. Home Assistant keeps one of the device's two Bluetooth connections.",
+        "data": {
+          "address": "Device"
+        }
+      },
       "zeroconf_confirm": {
         "title": "Add {name}",
         "description": "Add the espFace device {name} at {host}?"
+      },
+      "bluetooth_confirm": {
+        "title": "Add {name}",
+        "description": "Add the espFace device {name} over Bluetooth ({address})? Bluetooth support is experimental. Home Assistant keeps one of the device's two Bluetooth connections."
       },
       "pin": {
         "title": "Enter the PIN",
@@ -42,6 +61,13 @@
           "host": "IP address or host name of the device.",
           "port": "HTTP port of the device."
         }
+      },
+      "reconfigure_ble": {
+        "title": "Change the Bluetooth device",
+        "description": "{name} is reached over Bluetooth at {address}. Pick the device to connect to; Home Assistant checks that it is the same espFace device and asks for the PIN if the pairing is gone.",
+        "data": {
+          "address": "Device"
+        }
       }
     },
     "error": {
@@ -57,6 +83,8 @@
       "unsupported_version": "The device speaks a newer protocol version than this integration supports.",
       "invalid_discovery": "The discovered service did not announce a device id.",
       "unique_id_mismatch": "A different espFace device answered at this address.",
+      "no_devices_found": "No espFace device that is not configured yet is in range of a Bluetooth adapter or proxy that can connect.",
+      "already_in_progress": "This device is already being set up.",
       "reauth_successful": "The device is paired again.",
       "reconfigure_successful": "The device address was updated."
     }

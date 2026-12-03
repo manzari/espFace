@@ -43,9 +43,10 @@ def zeroconf_info(props: dict[str, str], host: str = "192.168.1.77", port: int =
 
 
 async def start_user(hass: HomeAssistant) -> dict:
+    """Without a Bluetooth scanner the user step goes straight to the network form."""
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
+    assert result["step_id"] == "network"
     return result
 
 

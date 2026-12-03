@@ -1,6 +1,6 @@
 # Home Assistant
 
-The `espface` custom integration connects Home Assistant to espFace devices over WebSocket. It reads the UI the device describes and turns supported widgets into entities. Values arrive as push updates, so nothing is polled except the optional system info.
+The `espface` custom integration connects Home Assistant to espFace devices over WebSocket or, experimentally, over [Bluetooth LE](#bluetooth-experimental). It reads the UI the device describes and turns supported widgets into entities. Values arrive as push updates, so nothing is polled except the optional system info.
 
 It is a fourth client next to the app, the web renderer and the fake device, and speaks the same protocol v1. It identifies itself as `client:"hub"` in `hello`. Firmware built with espFace 1.1.0 or newer counts such sessions in `face.hubs()`; 1.0.0 treats them like an app.
 
@@ -15,9 +15,9 @@ The integration needs Home Assistant 2026.10 or newer.
 
 Devices on the same network announce `_espface._tcp` over mDNS. Home Assistant shows them under **Settings → Devices & services** as discovered; confirm to add one. A device whose protocol version is newer than the integration understands is not offered.
 
-To add a device by address, choose **Add integration → espFace** and enter the host (IP address or `name.local`) and the port, 80 unless the sketch changed it.
+To add a device by address, choose **Add integration → espFace** and enter the host (IP address or `name.local`) and the port, 80 unless the sketch changed it. When Home Assistant has a Bluetooth adapter or proxy that can connect, the dialog first asks for **Network** or **Bluetooth**; see [Bluetooth](#bluetooth-experimental).
 
-Each device becomes one config entry, identified by the device id from `hello`. When a known device shows up at a new address, discovery updates the stored host and port. **Reconfigure** on the entry changes them by hand.
+Each device becomes one config entry, identified by the device id from `hello`, whichever way it is reached. When a known device shows up at a new address, discovery updates the stored host and port. **Reconfigure** on the entry changes them by hand.
 
 ### PIN pairing
 
@@ -26,6 +26,38 @@ If the device has a PIN, the flow asks for it once. Home Assistant computes the 
 A wrong PIN shows the number of attempts left. After five wrong attempts the device refuses PINs for 60 seconds and the form shows the remaining seconds.
 
 Tokens do not expire. A PIN change on the device (`sys pin.set`) or `sys revoke` deletes all tokens; Home Assistant then shows a reauthentication request for the entry. Enter the PIN again there. The integration does not retry with the old token in a loop.
+
+## Bluetooth (experimental)
+
+::: warning Experimental
+The Bluetooth transport has been tested against simulated devices only, not yet against real radios. Use the network where you can.
+:::
+
+Home Assistant reaches a device with [BLE](/guide/transports#ble) enabled through its own [Bluetooth integration](https://www.home-assistant.io/integrations/bluetooth/): a local adapter or an ESPHome Bluetooth proxy, whichever can open a connection. Passive-only scanners do not count.
+
+### Adding a Bluetooth device
+
+- **Discovery**: a device that advertises the espFace service shows up as discovered. Home Assistant connects for a moment to read the name and the device id (the same info characteristic scanners use), so a device that is already configured is not offered again. Confirm, then enter the PIN if the device has one.
+- **By hand**: **Add integration → espFace → Bluetooth** lists the espFace devices Home Assistant currently hears that are not configured yet.
+
+A device is one entry, either over the network or over Bluetooth. Adding it the other way aborts with "already configured" and leaves the entry as it is, and network discovery never touches a Bluetooth entry. To switch, delete the entry and add the device again. **Reconfigure** on a Bluetooth entry picks another Bluetooth address for the same device; it checks the device id and asks for the PIN only when the stored token no longer works.
+
+### Connection
+
+- A device that is out of range when Home Assistant starts leaves the entry in retry. The next advertisement Home Assistant hears from it loads the entry.
+- When the link drops, the entities become unavailable and Home Assistant reconnects as soon as the device advertises again. It does not keep connecting in between.
+- A dead link is detected by the Bluetooth link layer (supervision timeout) or a failed write, as in the app. There are no pings over Bluetooth.
+
+### Bluetooth limits
+
+- **Two centrals.** The device accepts `ESPFACE_BLE_MAX_CONN` (2) Bluetooth connections and Home Assistant holds one of them all the time, so one phone remains over Bluetooth. The session also counts against `ESPFACE_MAX_CLIENTS`.
+- **Proxy slots.** An ESPHome proxy has few connection slots (three by default), and every espFace device keeps one busy.
+- **Firmware.** Use firmware newer than espFace 1.1.0. Up to 1.1.0 the device sends Bluetooth packets that are 2 bytes too long, and its Bluetooth stack cuts them, so a message that does not fit one packet arrives damaged. That includes nearly every `ui`.
+- **Throughput.** Data moves in packets of the negotiated MTU, at least 18 bytes of payload each. A large `ui` takes noticeably longer than over Wi-Fi, more so through a proxy. Messages to the device are capped at 2048 bytes as on every transport; a message from the device larger than 64 KiB is dropped.
+- **Images and streams** with a relative `src` have no host to resolve against, so their entities are unavailable. Absolute `http`/`https` and `data:` sources work.
+- **Device registry**: no link to a web page; the Bluetooth address is the device connection.
+- **Firmware updates** work through `ota.url` as described below, provided the device has Wi-Fi to download the image.
+- **No encryption.** espFace does not pair or bond over Bluetooth; the same [security model](/guide/security) as on the network applies.
 
 ## Entities
 
@@ -63,7 +95,7 @@ Details:
 - `color`: the light is on when the value is not black. Brightness is the largest channel and the color is the value at full brightness, so `0x402010` is brightness 64 with color (255, 128, 64). A color set without a brightness keeps the current brightness: (10, 200, 30) at brightness 255 is stored as (13, 255, 38). Turning off sends 0. Turning on without a color restores the last color that was not black, or white if Home Assistant has not seen one since it started.
 - `datetime` values follow the web renderer: unix seconds in `datetime` mode, local midnight in unix seconds in `date` mode, seconds since local midnight in `time` mode. "Local" is Home Assistant's time zone, which it sends to the device in `time`.
 - `chart` sensors take the newest point of their series and write their state at most once per second; a faster series shows the newest value when the second is over. Chart points are not replayed on connect, so a series stays unknown until the device sends its next point.
-- `image` and `stream` resolve `src` like the web renderer: a relative path against `http://<host>:<port>/`, or an absolute `http`/`https` URL. An image may also be a `data:` URL. Home Assistant fetches images and the MJPEG stream itself, so the source must be reachable from Home Assistant, not only from a browser. Without a usable `src` the entity is unavailable. A `prop` that changes `src` makes the image entity report a new image.
+- `image` and `stream` resolve `src` like the web renderer: a relative path against `http://<host>:<port>/`, or an absolute `http`/`https` URL. An image may also be a `data:` URL. Home Assistant fetches images and the MJPEG stream itself, so the source must be reachable from Home Assistant, not only from a browser. Without a usable `src` the entity is unavailable. A `prop` that changes `src` makes the image entity report a new image. A device added over Bluetooth has no host, so a relative `src` is not usable there.
 - `prop` messages update name, unit, range, step, options and sources live. `vis:false` makes an entity unavailable; `dis:true` makes control entities (switch, number, select, text, button, light, datetime, date, time) unavailable while sensors keep reporting.
 - When the device sends a new `ui` (rebuild, reboot or reconnect), entities for new widgets are added and entities whose widget is gone or changed type are removed, including their registry entries.
 - All entities are unavailable while the device is disconnected. The integration reconnects with the same backoff as the other clients: 500 ms doubling per attempt with ±25 % jitter, at most 30 s.
@@ -146,7 +178,7 @@ GitHub errors and rate limits are logged once at debug level; the entity keeps t
 
 ## Device and diagnostics
 
-The device registry entry carries the device name, `espFace` as manufacturer, the firmware version from `hello` and a link to `http://<host>:<port>/`.
+The device registry entry carries the device name, `espFace` as manufacturer, the firmware version from `hello` and a link to `http://<host>:<port>/`. A device added over Bluetooth has no link; its Bluetooth address is a device connection instead.
 
 With the `info` capability the integration requests `sys info` every 60 seconds. The chip becomes the device model, the MAC address a device connection, and these diagnostic sensors appear:
 
@@ -180,4 +212,4 @@ integrations/homeassistant/scripts/test.sh            # ruff, client unit tests,
 integrations/homeassistant/scripts/test.sh hassfest   # Home Assistant's manifest and translation checks
 ```
 
-The protocol client in `custom_components/espface/client/` has no Home Assistant imports, so it can later be published as its own Python package.
+The protocol client in `custom_components/espface/client/` has no Home Assistant imports, so it can later be published as its own Python package. Its Bluetooth transport uses `bleak` types; finding and connecting the device through Home Assistant's Bluetooth stack happens in `ble.py` outside it.

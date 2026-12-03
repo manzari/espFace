@@ -1,4 +1,4 @@
-"""client/ must stay free of Home Assistant so it can become a PyPI package."""
+"""client/ must stay free of Home Assistant so it can become a PyPI package. bleak is allowed for the BLE transport."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ def test_client_has_no_homeassistant_imports() -> None:
                     "asyncio",
                     "base64",
                     "binascii",
+                    "bleak",
                     "contextlib",
                     "dataclasses",
                     "enum",

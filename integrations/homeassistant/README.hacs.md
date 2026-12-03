@@ -11,6 +11,8 @@ Needs Home Assistant 2026.10 or newer.
 
 Discovered devices then appear under **Settings → Devices & services**. To add one by address, choose **Add integration → espFace** and enter host and port. A device with a PIN asks for it once; Home Assistant stores the session token, not the PIN.
 
+Bluetooth LE through Home Assistant's Bluetooth adapters and ESPHome proxies is experimental: so far it has been tested against simulated devices only.
+
 ## Entities
 
 | Widget | Entity |

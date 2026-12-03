@@ -3,20 +3,29 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable, Generator
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+from bleak.backends.device import BLEDevice
+from bleak.backends.scanner import AdvertisementData
+from homeassistant.components import bluetooth
+from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.espface.client import BLE_SERVICE_UUID
 from custom_components.espface.const import DOMAIN
+from tests.ble_fakes import ADDRESS, FakePeripheral
 from tests.fakes import FakeDevice
 
 HOST = "192.168.1.50"
 DEVICE_ID = "a1b2c3"
+# The adapter that pytest-homeassistant-custom-component's enable_bluetooth fixture sets up.
+ADAPTER = "00:00:00:00:00:01"
 
 
 @pytest.fixture(autouse=True)
@@ -52,12 +61,72 @@ def make_entry(token: str | None = None, **data: Any) -> MockConfigEntry:
     )
 
 
-async def setup_entry(hass: HomeAssistant, token: str | None = None) -> MockConfigEntry:
-    entry = make_entry(token)
+def make_ble_entry(token: str | None = None, address: str = ADDRESS) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=DEVICE_ID,
+        title="Fake boiler",
+        data={"transport": "ble", "address": address, "id": DEVICE_ID, "name": "Fake boiler", "token": token},
+    )
+
+
+async def setup_entry(hass: HomeAssistant, token: str | None = None, entry: MockConfigEntry | None = None) -> MockConfigEntry:
+    entry = entry or make_entry(token)
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await settle(hass)
     return entry
+
+
+# ---- Bluetooth: HA's Bluetooth manager with a mocked adapter, the radio replaced by tests/ble_fakes.py ----
+
+
+@pytest.fixture
+def peripheral(device: FakeDevice) -> FakePeripheral:
+    return FakePeripheral(device, mtu=185)
+
+
+@pytest.fixture
+def fake_radio(enable_bluetooth: None, peripheral: FakePeripheral) -> Generator[FakePeripheral]:
+    """bleak-retry-connector's establish_connection connects to the fake peripheral."""
+
+    async def connect(_cls: Any, ble_device: Any, _name: str, disconnected_callback: Any = None, **_kw: Any) -> Any:
+        assert ble_device.address == ADDRESS
+        return peripheral.connect(disconnected_callback)
+
+    with (
+        patch("custom_components.espface.ble.establish_connection", side_effect=connect),
+        patch("custom_components.espface.device.BLE_SETUP_TIMEOUT", 1.0),
+    ):
+        yield peripheral
+
+
+def service_info(
+    address: str = ADDRESS, name: str = "Fake boiler", uuids: tuple[str, ...] = (BLE_SERVICE_UUID,), connectable: bool = True
+) -> BluetoothServiceInfoBleak:
+    adv = AdvertisementData(
+        local_name=name, manufacturer_data={}, service_data={}, service_uuids=list(uuids), tx_power=-127, rssi=-60, platform_data=()
+    )
+    return BluetoothServiceInfoBleak(
+        name=name,
+        address=address,
+        rssi=-60,
+        manufacturer_data={},
+        service_data={},
+        service_uuids=list(uuids),
+        source=ADAPTER,
+        device=BLEDevice(address, name, {}),
+        advertisement=adv,
+        connectable=connectable,
+        time=time.monotonic(),
+        tx_power=-127,
+    )
+
+
+async def advertise(hass: HomeAssistant, info: BluetoothServiceInfoBleak | None = None) -> None:
+    """One advertisement as the local adapter would report it; may start a Bluetooth discovery flow."""
+    bluetooth.async_get_advertisement_callback(hass)(info or service_info())
+    await settle(hass)
 
 
 def eid(hass: HomeAssistant, domain: str, key: str) -> str | None:

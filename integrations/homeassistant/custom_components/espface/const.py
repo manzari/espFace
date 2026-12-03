@@ -11,10 +11,17 @@ CONF_DEVICE_ID = "id"
 CONF_NAME = "name"
 CONF_TOKEN = "token"
 CONF_PIN = "pin"
+# "ws" or "ble"; entries without the key are WebSocket entries.
+CONF_TRANSPORT = "transport"
+TRANSPORT_WS = "ws"
+TRANSPORT_BLE = "ble"
 
 DEFAULT_PORT = 80
 SETUP_TIMEOUT = 15.0
+# Bluetooth: a connect may take several attempts, and a big `ui` at a small MTU takes a while.
+BLE_SETUP_TIMEOUT = 60.0
 FLOW_TIMEOUT = 10.0
+FLOW_BLE_CONNECT_TIMEOUT = 30.0
 HOLD_RELEASE_S = 0.2
 # Chart series sensors write their state at most this often.
 CHART_MIN_INTERVAL_S = 1.0

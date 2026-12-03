@@ -10,14 +10,15 @@ from urllib.parse import unquote_to_bytes, urljoin, urlsplit
 from .transport import base_url
 
 
-def resolve_src(host: str, port: int, src: Any) -> str | None:
-    """Absolute http(s) URL or data URL; relative paths resolve against http://host:port/. None for anything else."""
+def resolve_src(host: str | None, port: int | None, src: Any) -> str | None:
+    """Absolute http(s) URL or data URL; relative paths resolve against http://host:port/, and without a host
+    (a Bluetooth device) not at all. None for anything else."""
     if not isinstance(src, str) or not src.strip():
         return None
     src = src.strip()
     if src[:5].lower() == "data:":
         return src
-    url = urljoin(base_url(host, port), src)
+    url = urljoin(base_url(host, port), src) if host and port else src
     try:
         parts = urlsplit(url)
     except ValueError:

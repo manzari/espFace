@@ -3,3 +3,6 @@ pytest-homeassistant-custom-component==0.13.375
 ruff==0.17.6
 # Requirement of HA's camera component (the stream widget's platform), pinned as in its manifest.
 PyTurboJPEG==1.8.3
+# Requirements of HA's usb component, which bluetooth (via bluetooth_adapters) depends on, pinned as in its manifest.
+aiousbwatcher==1.1.2
+serialx==1.11.0

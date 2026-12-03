@@ -1,7 +1,9 @@
-"""espFace protocol v1 client. Pure asyncio + aiohttp, no Home Assistant imports."""
+"""espFace protocol v1 client. Pure asyncio + aiohttp (WebSocket) and bleak (Bluetooth LE), no Home Assistant imports."""
 
 from .auth import hmac_pin
 from .backoff import backoff_delay
+from .ble import SERVICE_UUID as BLE_SERVICE_UUID
+from .ble import BleLink, BleTransport, parse_ble_info, read_ble_info
 from .codec import MessageTooLarge, decode, encode, is_number
 from .media import decode_data_url, resolve_src
 from .models import DeviceClock, DeviceState, Dialog, OtaState, UiModel
@@ -20,7 +22,10 @@ from .session import (
 from .transport import Transport, TransportClosed, WsTransport, base_url, ws_url
 
 __all__ = [
+    "BLE_SERVICE_UUID",
     "AuthStatus",
+    "BleLink",
+    "BleTransport",
     "ClientListener",
     "ClientState",
     "DeviceClock",
@@ -46,8 +51,10 @@ __all__ = [
     "handshake",
     "hmac_pin",
     "is_number",
+    "parse_ble_info",
     "pick_release",
     "probe",
+    "read_ble_info",
     "release_url",
     "resolve_src",
     "valid_repo",

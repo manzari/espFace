@@ -10,7 +10,7 @@ from collections.abc import Callable, Coroutine
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import CONF_HOST, CONF_PORT, Platform
+from homeassistant.const import CONF_ADDRESS, CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -21,7 +21,9 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import EntityPlatform
 from homeassistant.util import dt as dt_util
 
+from .ble import HaBleLink, create_ble_transport, entry_transport
 from .client import (
+    BleTransport,
     ClientListener,
     ClientState,
     Dialog,
@@ -37,7 +39,7 @@ from .client import (
     valid_repo,
     ws_url,
 )
-from .const import CONF_DEVICE_ID, CONF_TOKEN, DOMAIN, MANUFACTURER, SETUP_TIMEOUT
+from .const import BLE_SETUP_TIMEOUT, CONF_DEVICE_ID, CONF_TOKEN, DOMAIN, MANUFACTURER, SETUP_TIMEOUT, TRANSPORT_BLE
 from .entity import CONSOLE_KEY, DIALOG_KEY, FIRMWARE_KEY, SYS_KEY, SYSTEM_KEYS, SYSTEM_SPECS, TOAST_KEY, EntitySpec, widget_specs
 
 if TYPE_CHECKING:
@@ -86,11 +88,14 @@ class EspFaceDevice(ClientListener):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
-        self.host: str = entry.data[CONF_HOST]
-        self.port: int = entry.data[CONF_PORT]
+        self.transport_kind = entry_transport(entry.data)
+        # WebSocket entries have host and port, Bluetooth entries an address.
+        self.host: str | None = entry.data.get(CONF_HOST)
+        self.port: int | None = entry.data.get(CONF_PORT)
+        self.address: str | None = entry.data.get(CONF_ADDRESS)
         self.device_id: str = entry.data[CONF_DEVICE_ID]
         self.client = EspFaceClient(
-            lambda: create_transport(hass, self.host, self.port),
+            self._create_transport,
             token=entry.data.get(CONF_TOKEN),
             listener=self,
             clock=ha_clock,
@@ -107,13 +112,30 @@ class EspFaceDevice(ClientListener):
 
     # ---- lifecycle --------------------------------------------------------
 
+    @property
+    def is_ble(self) -> bool:
+        return self.transport_kind == TRANSPORT_BLE
+
+    @property
+    def endpoint(self) -> str:
+        return str(self.address) if self.is_ble else f"{self.host}:{self.port}"
+
+    def _create_transport(self) -> Transport:
+        if self.is_ble:
+            return create_ble_transport(self.hass, str(self.address), self.entry.title)
+        return create_transport(self.hass, str(self.host), int(self.port or 0))
+
     async def async_start(self) -> None:
         """Start the session and wait for the first `ui`; raises for HA to retry or reauthenticate."""
+        if self.is_ble and not HaBleLink(self.hass, str(self.address), self.entry.title).present():
+            # Bluetooth discovery of this address reloads the entry once it advertises again (config_flow).
+            raise ConfigEntryNotReady(f"{self.address} is not in range of a connectable Bluetooth adapter or proxy")
+        timeout = BLE_SETUP_TIMEOUT if self.is_ble else SETUP_TIMEOUT
         self.entry.async_create_background_task(self.hass, self.client.run(), f"espface {self.device_id}")
         first_ui = asyncio.ensure_future(self._first_ui.wait())
         auth_failed = asyncio.ensure_future(self._auth_failed.wait())
         try:
-            done, _ = await asyncio.wait({first_ui, auth_failed}, timeout=SETUP_TIMEOUT, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait({first_ui, auth_failed}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
         finally:
             first_ui.cancel()
             auth_failed.cancel()
@@ -122,7 +144,7 @@ class EspFaceDevice(ClientListener):
             raise ConfigEntryAuthFailed("the device rejected the stored token")
         if first_ui not in done:
             await self.client.stop()
-            raise ConfigEntryNotReady(f"no UI from {self.host}:{self.port} within {SETUP_TIMEOUT:.0f} s")
+            raise ConfigEntryNotReady(f"no UI from {self.endpoint} within {timeout:.0f} s")
         self._update_registry()
 
     @callback
@@ -360,28 +382,38 @@ class EspFaceDevice(ClientListener):
         dev = self.client.device
         info = dev.info if dev.has_cap("info") else {}
         chip, mac = info.get("chip"), info.get("mac")
-        key = (dev.name, dev.hello.get("fw"), chip, mac, self.host, self.port)
+        key = (dev.name, dev.hello.get("fw"), chip, mac, self.host, self.port, self.address)
         if key == self._registry_info:
             return
         self._registry_info = key
         extra: dict[str, Any] = {}
+        connections: set[tuple[str, str]] = set()
         if isinstance(chip, str) and chip:
             extra["model"] = chip
         if isinstance(mac, str) and mac:
-            extra["connections"] = {(dr.CONNECTION_NETWORK_MAC, dr.format_mac(mac))}
+            connections.add((dr.CONNECTION_NETWORK_MAC, dr.format_mac(mac)))
+        if self.is_ble:
+            # No web page to link: the device may have no network at all.
+            connections.add((dr.CONNECTION_BLUETOOTH, str(self.address).upper()))
+        else:
+            extra["configuration_url"] = f"http://{self.host}:{self.port}/"
+        if connections:
+            extra["connections"] = connections
         dr.async_get(self.hass).async_get_or_create(
             config_entry_id=self.entry.entry_id,
             identifiers={(DOMAIN, self.device_id)},
             manufacturer=MANUFACTURER,
             name=dev.name or self.entry.title,
             sw_version=dev.hello.get("fw"),
-            configuration_url=f"http://{self.host}:{self.port}/",
             **extra,
         )
 
     def diagnostics(self) -> dict[str, Any]:
         secret = {wid for wid, w in self.client.model.widgets.items() if w.get("secret")}
+        transport = self.client.transport
         return {
+            "transport": self.transport_kind,
+            "ble": transport.describe() if isinstance(transport, BleTransport) else None,
             "state": self.client.state,
             "page_all": self.client.page_all,
             "sessions": self.client.sessions,

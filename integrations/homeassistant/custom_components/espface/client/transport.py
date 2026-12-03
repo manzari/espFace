@@ -1,10 +1,11 @@
-"""Transports: one JSON message per WebSocket text frame (PROTOCOL.md 2)."""
+"""Transports: one JSON message per WebSocket text frame (PROTOCOL.md 2). Bluetooth LE lives in ble.py."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 from abc import ABC, abstractmethod
+from typing import ClassVar
 
 import aiohttp
 
@@ -15,6 +16,9 @@ class TransportClosed(ConnectionError):
 
 class Transport(ABC):
     """A message-framed connection to one device."""
+
+    # True when the link layer reports a dead peer itself (BLE supervision timeout): silence then is no sign of loss.
+    detects_loss: ClassVar[bool] = False
 
     @abstractmethod
     async def connect(self) -> None:

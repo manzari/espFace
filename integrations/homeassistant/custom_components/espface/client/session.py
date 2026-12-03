@@ -23,6 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 
 HANDSHAKE_TIMEOUT = 10.0
 # The device pings every 20 s; aiohttp restarts the receive timeout on every frame, pings included.
+# Transports with detects_loss (BLE) have no pings and no idle timeout.
 IDLE_TIMEOUT = 50.0
 INFO_INTERVAL = 60.0
 # A device without `page all` answers err 6 right away; silence this long counts as support.
@@ -248,6 +249,11 @@ class EspFaceClient:
     def connected(self) -> bool:
         return self.state is ClientState.READY
 
+    @property
+    def transport(self) -> Transport | None:
+        """The transport of the current connection attempt, if any."""
+        return self._transport
+
     async def run(self) -> None:
         """Connect, authenticate with the stored token and reconnect with backoff until stopped."""
         self._run_task = asyncio.current_task()
@@ -389,8 +395,9 @@ class EspFaceClient:
             task = asyncio.create_task(self._poll_info(transport), name="espface info poll")
             self._session_tasks.add(task)
             task.add_done_callback(self._session_tasks.discard)
+        idle = None if transport.detects_loss else self._idle_timeout
         while True:
-            msg = codec.decode(await transport.recv(self._idle_timeout))
+            msg = codec.decode(await transport.recv(idle))
             if msg is not None:
                 self._dispatch(msg)
 
