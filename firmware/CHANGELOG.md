@@ -5,6 +5,11 @@ Project-wide notes: https://git.hauptstadt.monster/manzari/espFace/src/branch/ma
 
 ## [Unreleased]
 
+### Fixed
+- BLE packets fit the ATT value limit (payload MTU-5 instead of MTU-3). A full packet was 2 bytes longer than a
+  notification can carry and NimBLE truncates it, which corrupted a device message longer than one packet
+  (507 bytes at MTU 512).
+
 ### Added
 - Hub hints: `.ha(deviceClass, stateClass)`, `.haCategory("config"|"diag")` and `.haHide()` on a widget, and the
   same calls on `ui.prop(id)`, send the new optional `ha` prop (protocol v1 addition). Automation hubs such as the

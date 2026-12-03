@@ -150,7 +150,7 @@ C→D  {"t":"page","id":"setup"}                                                
 
 ### 3.5 BLE mapping
 - Service UUID `0000ea00-...` (fixed, used for discovery filter), characteristics: RX (write, no response), TX (notify), plus a read-only "name/id" characteristic for the scanner list.
-- Framing: `[seq:1][flags:1 (bit0=last)][payload]` chunks up to MTU−3 (request MTU 512); messages reassembled by seq. No compression in v1.
+- Framing: `[seq:1][flags:1 (bit0=last)][payload]` chunks up to MTU−5 (request MTU 512); messages reassembled by seq. No compression in v1.
 - Same JSON messages; the `ui` message can be several KB, so the device sends it chunked; clients show "loading" progress.
 
 ### 3.6 Stream mapping (UART, USB CDC, Bluetooth Classic SPP)

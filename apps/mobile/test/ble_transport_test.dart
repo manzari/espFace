@@ -105,13 +105,14 @@ void main() {
     expect(evs, [TransportState.connecting, TransportState.open]);
     expect(t.isOpen, isTrue);
     expect(t.supportsBinary, isFalse);
-    expect(t.payloadMax, 182);
+    expect(t.payloadMax, 180);
     final ch = g.channel!;
     final big = jsonEncode({'t': 'set', 'id': 'x', 'v': 'y' * 400});
     expect(t.send(big), isTrue);
     await settle();
     expect(ch.packets.length, 3);
-    expect(ch.packets.every((p) => p.length <= 185), isTrue);
+    expect(ch.packets.every((p) => p.length <= 182), isTrue);
+    expect(ch.packets.first.length, 182);
     expect(ch.wnr, everyElement(isTrue));
     expect(ch.received, [big]);
     // device -> app, multi-chunk: receiving flag is up in between
@@ -132,7 +133,7 @@ void main() {
     // MTU renegotiation changes the chunk size
     ch.changeMtu(512);
     await settle();
-    expect(t.payloadMax, 509);
+    expect(t.payloadMax, 507);
     t.send(big);
     await settle();
     expect(ch.packets.length, 4);

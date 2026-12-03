@@ -21,7 +21,7 @@ face.ble().setName("Boiler");
 ```
 
 - GATT service `0000ea00-0000-1000-8000-00805f9b34fb`. RX `0000ea01-...` is written by the client, TX `0000ea02-...` notifies, `0000ea03-...` is a read-only characteristic with `name`, a NUL byte and the id. Scanners read it without opening a session.
-- Each packet is `[seq][flags][payload]`. Flags bit 0 marks the last chunk, bit 1 the first. The client requests an MTU of 512; the device accepts up to 512 (509 bytes of payload). Both sides chunk against the negotiated MTU.
+- Each packet is `[seq][flags][payload]`. Flags bit 0 marks the last chunk, bit 1 the first. The client requests an MTU of 512; the device accepts up to 512 (507 bytes of payload). Both sides chunk against the negotiated MTU.
 - The client must subscribe to TX notifications before it sends `hello`. A sequence gap discards the partial message, a duplicate packet is ignored.
 - Up to `ESPFACE_BLE_MAX_CONN` (2) centrals can connect, each with its own session.
 - A large `ui` arrives chunked and takes a moment; the app shows a progress chip.
