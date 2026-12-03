@@ -9,11 +9,11 @@ namespace espface {
 // seq counts packets per connection and direction and wraps 255 -> 0.
 enum : uint8_t { BLE_FLAG_LAST = 1, BLE_FLAG_FIRST = 2 };
 
-// Device -> client: collects message bytes (delivered in any number of frames) into packets of mtu-3 payload.
+// Device -> client: collects message bytes (delivered in any number of frames) into packets of mtu-5 payload (ATT value is mtu-3, minus the 2 header bytes).
 class BleChunker {
  public:
   explicit BleChunker(uint16_t mtu = 23) { setMtu(mtu); }
-  void setMtu(uint16_t mtu) { if (mtu < 23) mtu = 23; if (mtu > ESPFACE_BLE_MTU) mtu = ESPFACE_BLE_MTU; max_ = (size_t)mtu - 3; }
+  void setMtu(uint16_t mtu) { if (mtu < 23) mtu = 23; if (mtu > ESPFACE_BLE_MTU) mtu = ESPFACE_BLE_MTU; max_ = (size_t)mtu - 5; }
   size_t payloadMax() const { return max_; }
   uint8_t seq() const { return seq_; }
   void reset() { n_ = 0; first_ = true; }
@@ -38,7 +38,7 @@ class BleChunker {
     return ok;
   }
   uint8_t buf_[ESPFACE_BLE_MTU];
-  size_t max_ = 20, n_ = 0;
+  size_t max_ = 18, n_ = 0;
   uint8_t seq_ = 0;
   bool first_ = true;
 };

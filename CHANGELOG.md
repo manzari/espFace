@@ -16,11 +16,18 @@ the mobile app's store notes in `apps/mobile/`.
   ignore it; it may also arrive in `prop`.
 
 ### Firmware
+- Fixed: BLE packets fit the ATT value limit (payload MTU-5 instead of MTU-3). A full packet was 2 bytes longer
+  than a notification can carry and the BLE stack truncates it, which corrupts a device message longer than one
+  packet (507 bytes at MTU 512).
 - `.ha(deviceClass, stateClass)`, `.haCategory("config"|"diag")` and `.haHide()` on a widget and on `ui.prop(id)`
   send the `ha` hint.
 - Fixed: `tools/ci-build.sh` keeps a fork platform (ESP32-C6 on pioarduino) in its own PlatformIO core directory.
   In a shared one the fork was picked for every board afterwards, which inflated the esp32dev builds until the
   BleOnly example no longer fitted, and broke the C6 toolchain install.
+
+### Mobile app
+- Fixed: BLE packets fit the ATT value limit (payload MTU-5 instead of MTU-3); a full packet to the device was
+  2 bytes too long.
 
 ### Fake device
 - Some demo widgets carry `ha` hints, and `prop` passes `ha` through.

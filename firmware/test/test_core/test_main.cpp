@@ -1032,7 +1032,7 @@ static void chunkMsg(BleChunker& ch, const Str& m, Pkts& pkts) {
 void test_ble_framer_roundtrip_and_mtu() {
   for (uint16_t mtu : {(uint16_t)23, (uint16_t)185, (uint16_t)512, (uint16_t)1000}) {
     BleChunker ch(mtu); BleReassembler re;
-    size_t pay = mtu > 512 ? 509 : (size_t)mtu - 3;
+    size_t pay = mtu > 512 ? 507 : (size_t)mtu - 5;
     TEST_ASSERT_EQUAL(pay, ch.payloadMax());
     int got = 0; size_t maxPkt = 0;
     for (int i = 0; i < 300; i++) {                                // 300 messages wrap seq several times
@@ -1051,23 +1051,24 @@ void test_ble_framer_roundtrip_and_mtu() {
     }
     TEST_ASSERT_EQUAL(300, got);
     TEST_ASSERT_EQUAL(pay + 2, maxPkt);
+    TEST_ASSERT_EQUAL((mtu > 512 ? 512 : mtu) - 3, maxPkt);   // a full packet fits the ATT value (mtu-3)
   }
   // a message delivered in several small frames fills packets across frame boundaries
   BleChunker ch(103); Pkts pkts;
   auto collect = [&](const uint8_t* p, size_t n) { pkts.push_back(std::vector<uint8_t>(p, p + n)); return true; };
-  for (int i = 0; i < 10; i++) ch.frame("0123456789", 10, i == 9, collect);
-  TEST_ASSERT_EQUAL(1, pkts.size()); TEST_ASSERT_EQUAL(102, pkts[0].size());
+  for (int i = 0; i < 9; i++) ch.frame("0123456789", 10, i == 8, collect);
+  TEST_ASSERT_EQUAL(1, pkts.size()); TEST_ASSERT_EQUAL(92, pkts[0].size());
   TEST_ASSERT_EQUAL(BLE_FLAG_FIRST | BLE_FLAG_LAST, pkts[0][1]);
   pkts.clear();
-  for (int i = 0; i < 11; i++) ch.frame("0123456789", 10, i == 10, collect);
-  TEST_ASSERT_EQUAL(2, pkts.size()); TEST_ASSERT_EQUAL(102, pkts[0].size()); TEST_ASSERT_EQUAL(12, pkts[1].size());
+  for (int i = 0; i < 10; i++) ch.frame("0123456789", 10, i == 9, collect);
+  TEST_ASSERT_EQUAL(2, pkts.size()); TEST_ASSERT_EQUAL(100, pkts[0].size()); TEST_ASSERT_EQUAL(4, pkts[1].size());
   TEST_ASSERT_EQUAL(BLE_FLAG_FIRST, pkts[0][1]); TEST_ASSERT_EQUAL(BLE_FLAG_LAST, pkts[1][1]);
   TEST_ASSERT_FALSE(ch.frame("abc", 3, true, [](const uint8_t*, size_t) { return false; }));   // emit failure aborts
 }
 
 void test_ble_framer_gap_duplicate_oversize() {
   BleChunker ch(23); BleReassembler re(100);
-  Str m = bigMsg(60, 1);
+  Str m = bigMsg(50, 1);
   Pkts pkts; chunkMsg(ch, m, pkts);
   TEST_ASSERT_EQUAL(3, pkts.size());
   auto feed = [&](Pkts& p, size_t k) { return re.feed(p[k].data(), p[k].size()); };
@@ -1091,16 +1092,16 @@ void test_ble_framer_gap_duplicate_oversize() {
   TEST_ASSERT_EQUAL_STRING(m.c_str(), re.data());
   // oversize: reported once at the overflowing chunk, the rest of that message is skipped, the next one is intact
   Str big = bigMsg(150, 2); Pkts bp; chunkMsg(ch, big, bp);
-  TEST_ASSERT_EQUAL(8, bp.size());
+  TEST_ASSERT_EQUAL(9, bp.size());
   int over = 0, none = 0;
   for (size_t k = 0; k < bp.size(); k++) { auto r = feed(bp, k); if (r == BleReassembler::Oversize) over++; else if (r == BleReassembler::None) none++; }
-  TEST_ASSERT_EQUAL(1, over); TEST_ASSERT_EQUAL(7, none);
+  TEST_ASSERT_EQUAL(1, over); TEST_ASSERT_EQUAL(8, none);
   pkts.clear(); chunkMsg(ch, m, pkts);
   for (size_t k = 0; k < 3; k++) feed(pkts, k);
   TEST_ASSERT_EQUAL_STRING(m.c_str(), re.data());
   // seq wrap inside one message
   BleChunker w(23); BleReassembler wr(8192);
-  Str wide = bigMsg(20 * 260, 3); Pkts wp; chunkMsg(w, wide, wp);
+  Str wide = bigMsg(18 * 260, 3); Pkts wp; chunkMsg(w, wide, wp);
   TEST_ASSERT_EQUAL(260, wp.size());
   TEST_ASSERT_EQUAL(wp[0][0], wp[256][0]);
   BleReassembler::Result last = BleReassembler::None;

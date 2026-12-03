@@ -10,17 +10,17 @@ const int bleMaxMessage = 2048;
 const int bleMaxMtu = 512;
 const int bleMinMtu = 23;
 
-/// Client -> device: splits one message into packets of `mtu - 3` payload bytes (mirror of `BleChunker`).
+/// Client -> device: splits one message into packets of `mtu - 5` payload bytes (the ATT value is `mtu - 3`, minus 2 header bytes) (mirror of `BleChunker`).
 class BleChunker {
   BleChunker({int mtu = bleMinMtu}) {
     setMtu(mtu);
   }
 
-  int _max = 20;
+  int _max = 18;
   int _seq = 0;
   bool _first = true;
 
-  void setMtu(int mtu) => _max = mtu.clamp(bleMinMtu, bleMaxMtu) - 3;
+  void setMtu(int mtu) => _max = mtu.clamp(bleMinMtu, bleMaxMtu) - 5;
 
   int get payloadMax => _max;
   int get seq => _seq;
