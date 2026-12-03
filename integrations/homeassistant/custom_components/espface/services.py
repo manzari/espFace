@@ -28,13 +28,12 @@ ANSWER_DIALOG_SCHEMA = vol.Schema(
 
 
 def _device(hass: HomeAssistant, device_id: str) -> EspFaceDevice:
-    entry_ids = dev.config_entries if (dev := dr.async_get(hass).async_get(device_id)) else set()
-    entries = [e for i in entry_ids if (e := hass.config_entries.async_get_entry(i)) and e.domain == DOMAIN]
-    if not entries:
+    dev = dr.async_get(hass).async_get(device_id)
+    entry = hass.config_entries.async_get_entry(dev.config_entry_id) if dev and dev.config_entry_id else None
+    if entry is None or entry.domain != DOMAIN:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="invalid_device", translation_placeholders={"device_id": device_id}
         )
-    entry = entries[0]
     if entry.state is not ConfigEntryState.LOADED:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="device_offline", translation_placeholders={"name": entry.title, "dialog_id": ""}
