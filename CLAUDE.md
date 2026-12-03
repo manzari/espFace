@@ -99,7 +99,7 @@ Firmware constraints:
 **Clients mirror each other.**
 - Structure: web `session.ts`/`store.ts`/`transport/ws.ts` correspond to mobile `core/session`, `features/render/ui_store.dart`, and `core/transport/`. Both use a hello → auth → time state machine, the same jittered backoff (500 ms × 2ⁿ, ±25 %, capped at 30 s), and the same buffer bounds.
 - Mobile transport mirrors firmware: `ble_framer.dart` mirrors firmware `BleFramer.h`, and `line_framer.dart` mirrors `LineFramer.h`. Keep each pair behaviourally identical.
-- Home Assistant: `custom_components/espface/client/session.py` follows web `session.ts` (same state machine and backoff). Nothing under `client/` imports `homeassistant`; a test enforces it. It sends `client:"hub"` and `{"t":"page","all":true}`, and never answers a `dlg`.
+- Home Assistant: `custom_components/espface/client/session.py` follows web `session.ts` (same state machine and backoff). Nothing under `client/` imports `homeassistant`; a test enforces it. It sends `client:"hub"` and `{"t":"page","all":true}`. It never answers a `dlg` on its own; only the `espface.answer_dialog` action does. Log history replayed on connect must not fire events. The update entity is disabled by default and contacts GitHub only once enabled. The widget prop `ha` (PROTOCOL.md §5.1) is the sketch's hint for the entity mapping; drawing clients ignore it.
 - Icons: `web/src/icons.json` is the shared icon subset. `npm run icons` regenerates `src/icons-paths.ts`, and `web/test/icons.test.ts` checks that mobile `lib/features/render/icons.dart` maps exactly the same names.
 
 **Generated, committed files** (regenerate them; do not hand-edit):

@@ -22,14 +22,22 @@ Discovered devices then appear under **Settings → Devices & services**. To add
 | `select` | select (read-only: sensor) |
 | `text`, `textarea` | text (read-only: sensor) |
 | `button` | button |
+| `flags` | one switch per option (read-only: binary sensors) |
+| `color` | RGB light (read-only: sensor) |
+| `datetime` | datetime, date or time (read-only: sensor) |
+| `chart` | one sensor per series |
+| `image` | image |
+| `stream` | camera (MJPEG) |
+| `log` | event |
 
-With the device's `info` and `reboot` capabilities there are diagnostic sensors (Wi-Fi signal, IP address, last boot and more) and a restart button.
+Toasts and dialogs become events too, and the action `espface.answer_dialog` answers a dialog from an automation. A sketch can set the device class, state class and category of an entity, or hide it, with the `ha` hint. With the device's `info` and `reboot` capabilities there are diagnostic sensors (Wi-Fi signal, IP address, last boot and more) and a restart button. A sketch that names its GitHub repository gets a firmware update entity; it is disabled by default and contacts GitHub only once enabled.
 
 ## Limits
 
 - Home Assistant stays connected and holds one of the device's client slots (`ESPFACE_MAX_CLIENTS`, default 4).
 - Firmware built with espFace 1.0.0 only delivers the values of the first page; rebuild it with espFace 1.1.0 or newer.
-- `secret` text fields get no entity and dialogs are never answered.
+- `secret` text fields get no entity. Home Assistant answers a dialog only through `espface.answer_dialog`.
+- Events are limited to a burst of 10, then 1 per second per entity. Log history replayed on connect fires no events.
 - The protocol has no transport encryption. Keep devices and Home Assistant on a trusted network.
 
 Full documentation: <https://espface.manzari.dev/docs/guide/home-assistant>

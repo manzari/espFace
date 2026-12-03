@@ -25,6 +25,17 @@ the mobile app's store notes in `apps/mobile/`.
 ### Fake device
 - Some demo widgets carry `ha` hints, and `prop` passes `ha` through.
 
+### Home Assistant
+- Entities for more widgets: `flags` (a switch per option), `color` (RGB light), `datetime` (datetime, date or
+  time), `chart` (a sensor per series), `image` (image) and `stream` (MJPEG camera).
+- Event entities for toasts, dialogs, `log` widgets and the device console. Log history replayed on connect fires
+  no events, and events are limited to a burst of 10, then 1 per second per entity.
+- Action `espface.answer_dialog` answers a confirm or prompt dialog from an automation. The integration still never
+  answers one on its own.
+- The `ha` hint sets device class, state class and category of an entity, or hides it.
+- Firmware update entity for sketches that name a GitHub repository: latest release as the available version,
+  install through `ota.url`. It is disabled by default and contacts GitHub only once enabled.
+
 ## [1.1.0] - 2026-12-02
 
 ### Protocol

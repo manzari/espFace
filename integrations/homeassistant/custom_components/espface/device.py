@@ -7,11 +7,12 @@ import logging
 import time
 from collections import defaultdict
 from collections.abc import Callable, Coroutine
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -23,17 +24,21 @@ from homeassistant.util import dt as dt_util
 from .client import (
     ClientListener,
     ClientState,
+    Dialog,
     EspFaceClient,
     HandshakeResult,
     MessageTooLarge,
+    NoDialog,
     NotConnected,
+    OtaState,
     Transport,
     TransportClosed,
     WsTransport,
+    valid_repo,
     ws_url,
 )
 from .const import CONF_DEVICE_ID, CONF_TOKEN, DOMAIN, MANUFACTURER, SETUP_TIMEOUT
-from .entity import SYS_KEY, SYSTEM_SPECS, EntitySpec, widget_spec
+from .entity import CONSOLE_KEY, DIALOG_KEY, FIRMWARE_KEY, SYS_KEY, SYSTEM_KEYS, SYSTEM_SPECS, TOAST_KEY, EntitySpec, widget_specs
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -43,6 +48,22 @@ _LOGGER = logging.getLogger(__name__)
 DOCS_URL = "https://espface.manzari.dev/docs/guide/home-assistant"
 
 type EntityFactory = Callable[[EspFaceDevice, str, EntitySpec], Entity]
+type EventListener = Callable[[str, dict[str, Any]], None]
+
+
+def points_key(chart_id: str, series_id: str) -> str:
+    """Listener key for new points of one chart series; widget keys never contain ':'."""
+    return f"pts:{chart_id}-{series_id}"
+
+
+def dialog_attributes(dialog: Dialog) -> dict[str, Any]:
+    return {
+        "dialog_id": dialog.id,
+        "title": dialog.title,
+        "message": dialog.message,
+        "default": dialog.default,
+        "timeout": dialog.timeout,
+    }
 
 
 def ha_clock() -> tuple[int, int]:
@@ -75,6 +96,7 @@ class EspFaceDevice(ClientListener):
             clock=ha_clock,
         )
         self._listeners: dict[str, set[Callable[[], None]]] = defaultdict(set)
+        self._event_listeners: dict[str, set[EventListener]] = defaultdict(set)
         self._platforms: dict[Platform, tuple[EntityPlatform, EntityFactory]] = {}
         self._entities: dict[str, tuple[EntitySpec, Entity]] = {}
         self._sync_lock = asyncio.Lock()
@@ -133,9 +155,24 @@ class EspFaceDevice(ClientListener):
     async def async_sys(self, cmd: str) -> None:
         await self._send(self.client.sys(cmd))
 
-    async def _send(self, coro: Coroutine[Any, Any, None]) -> None:
+    async def async_ota_url(self, url: str) -> OtaState:
+        """`sys ota.url` and wait for the device's result."""
+        return await self._send(self.client.ota_url(url))
+
+    async def async_answer_dialog(self, ok: bool, value: str | None, dialog_id: str | None) -> None:
+        """The only place that answers a dialog: the espface.answer_dialog action."""
+        placeholders = {"name": self.name, "dialog_id": dialog_id or ""}
+        if not self.connected:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="device_offline", translation_placeholders=placeholders)
         try:
-            await coro
+            await self._send(self.client.answer_dialog(ok, value, dialog_id))
+        except NoDialog as err:
+            key = "unknown_dialog" if dialog_id else "no_dialog"
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders) from err
+
+    async def _send[T](self, coro: Coroutine[Any, Any, T]) -> T:
+        try:
+            return await coro
         except MessageTooLarge as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="too_large") from err
         except (NotConnected, TransportClosed) as err:
@@ -154,26 +191,50 @@ class EspFaceDevice(ClientListener):
         self._listeners[key].add(fn)
         return lambda: self._listeners[key].discard(fn)
 
+    @callback
+    def subscribe_events(self, key: str, fn: EventListener) -> Callable[[], None]:
+        self._event_listeners[key].add(fn)
+        return lambda: self._event_listeners[key].discard(fn)
+
+    def system_specs(self) -> dict[str, EntitySpec]:
+        dev = self.client.device
+        out = {key: spec for key, (spec, cap) in SYSTEM_SPECS.items() if cap is None or dev.has_cap(cap)}
+        if dev.has_cap("info") and valid_repo(dev.info.get("repo")):
+            out[FIRMWARE_KEY] = EntitySpec(Platform.UPDATE, FIRMWARE_KEY, category="config" if dev.has_cap("otaurl") else "diag")
+        return out
+
+    def widget_specs(self, wid: str) -> dict[str, EntitySpec]:
+        w = self.client.model.widgets.get(wid)
+        if w is None or "-" in wid:
+            return {}
+        out = {}
+        for key, spec in widget_specs(wid, w).items():
+            if key in SYSTEM_KEYS:
+                _LOGGER.debug("%s: entity key %s is reserved for a system entity, skipped", wid, key)
+                continue
+            out[key] = spec
+        return out
+
     def desired_specs(self) -> dict[str, EntitySpec]:
-        out: dict[str, EntitySpec] = {}
-        for wid, w in self.client.model.widgets.items():
-            if spec := widget_spec(w):
-                out[wid] = spec
-        for key, (spec, cap) in SYSTEM_SPECS.items():
-            if self.client.device.has_cap(cap):
-                out[key] = spec
+        out = self.system_specs()
+        for wid in self.client.model.widgets:
+            for key, spec in self.widget_specs(wid).items():
+                out.setdefault(key, spec)
         return out
 
     async def async_sync_entities(self) -> None:
-        """Diff the entity set against the current UI: add new widgets, remove gone or retyped ones."""
+        """Diff the entity set against the current UI: add new widgets, remove gone or retyped ones, re-add changed hints."""
         if not self.client.model.received_ui:
             return
         async with self._sync_lock:
             desired = self.desired_specs()
             for key, (spec, entity) in list(self._entities.items()):
-                if desired.get(key) != spec:
+                want = desired.get(key)
+                if want != spec:
                     del self._entities[key]
-                    await self._remove_entity(key, spec, entity)
+                    # Same platform and kind: only the hint changed, so the registry entry (and user settings) stays.
+                    retyped = want is None or (want.platform, want.kind) != (spec.platform, spec.kind)
+                    await self._remove_entity(key, spec, entity, keep_registry=not retyped)
             ent_reg = er.async_get(self.hass)
             wanted = {(spec.platform.value, self.unique_id(key)) for key, spec in desired.items()}
             for reg in er.async_entries_for_config_entry(ent_reg, self.entry.entry_id):
@@ -189,9 +250,11 @@ class EspFaceDevice(ClientListener):
             for domain, entities in new.items():
                 await self._platforms[domain][0].async_add_entities(entities)
 
-    async def _remove_entity(self, key: str, spec: EntitySpec, entity: Entity) -> None:
+    async def _remove_entity(self, key: str, spec: EntitySpec, entity: Entity, keep_registry: bool = False) -> None:
         if entity.hass is not None and entity.platform is not None:
             await entity.async_remove(force_remove=True)
+        if keep_registry:
+            return
         ent_reg = er.async_get(self.hass)
         if entity_id := ent_reg.async_get_entity_id(spec.platform, DOMAIN, self.unique_id(key)):
             ent_reg.async_remove(entity_id)
@@ -207,6 +270,13 @@ class EspFaceDevice(ClientListener):
     def _notify_all(self) -> None:
         for key in list(self._listeners):
             self._notify(key)
+
+    def _fire(self, key: str, event_type: str, attributes: dict[str, Any]) -> None:
+        for fn in list(self._event_listeners.get(key, ())):
+            fn(event_type, attributes)
+
+    def _owned_specs(self, wid: str) -> dict[str, EntitySpec]:
+        return {k: s for k, (s, _) in self._entities.items() if k not in SYSTEM_KEYS and k.partition("-")[0] == wid}
 
     # ---- client callbacks ---------------------------------------------------
 
@@ -228,14 +298,34 @@ class EspFaceDevice(ClientListener):
             self._notify(wid)
 
     def on_prop(self, widget_id: str) -> None:
-        current = self._entities.get(widget_id)
-        if (current[0] if current else None) != widget_spec(self.client.model.widgets[widget_id]):
+        if self.widget_specs(widget_id) != self._owned_specs(widget_id):
             self._schedule_sync()
         self._notify(widget_id)
 
     def on_info(self) -> None:
         self._update_registry()
+        have = {k: s for k, (s, _) in self._entities.items() if k in SYSTEM_KEYS}
+        if self.system_specs() != have:
+            self._schedule_sync()
         self._notify(SYS_KEY)
+
+    def on_points(self, chart_id: str, series_id: str) -> None:
+        self._notify(points_key(chart_id, series_id))
+
+    def on_toast(self, level: str, message: str) -> None:
+        self._fire(TOAST_KEY, level, {"message": message})
+
+    def on_log(self, log_id: str | None, message: str, color: str | None) -> None:
+        self._fire(CONSOLE_KEY if log_id is None else log_id, "line", {"message": message, "color": color})
+
+    def on_dialog(self, dialog: Dialog) -> None:
+        self._fire(DIALOG_KEY, dialog.kind, dialog_attributes(dialog))
+
+    def on_dialog_closed(self, dialog: Dialog) -> None:
+        self._fire(DIALOG_KEY, "closed", dialog_attributes(dialog))
+
+    def on_ota(self, ota: OtaState | None) -> None:
+        self._notify(FIRMWARE_KEY)
 
     def on_page_all(self, supported: bool) -> None:
         self._update_issue()
@@ -300,5 +390,8 @@ class EspFaceDevice(ClientListener):
             "rev": self.client.model.rev,
             "widgets": list(self.client.model.widgets.values()),
             "values": {k: ("**REDACTED**" if k in secret else v) for k, v in self.client.model.values.items()},
+            "charts": self.client.model.charts,
+            "dialogs": [dialog_attributes(d) | {"kind": d.kind} for d in self.client.dialogs.values()],
+            "ota": asdict(self.client.ota) if self.client.ota else None,
             "entities": {key: [spec.platform.value, spec.kind] for key, (spec, _) in self._entities.items()},
         }

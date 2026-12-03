@@ -74,6 +74,10 @@ class FakeDevice:
         self.echo = True
         self.connections: list[FakeTransport] = []
         self.received: list[dict[str, Any]] = []
+        # log widget id -> lines kept for replay to a client that connects (firmware ESPFACE_LOG_HISTORY)
+        self.log_history: dict[str, list[dict[str, Any]]] = {}
+        self.dialogs: dict[str, dict[str, Any]] = {}
+        self.answers: list[dict[str, Any]] = []
 
     # ---- client side ------------------------------------------------------
 
@@ -110,6 +114,32 @@ class FakeDevice:
         for c in list(self.connections):
             c.drop()
 
+    def log(self, msg: str, log_id: str | None = None, color: str | None = None, ts: int | None = None) -> None:
+        """Like face.log(): stamped with the current uptime, kept for replay when it targets a log widget."""
+        line: dict[str, Any] = {"t": "log", "msg": msg, "ts": self.up_ms if ts is None else ts}
+        if log_id is not None:
+            line["id"] = log_id
+            self.log_history.setdefault(log_id, []).append(line)
+        if color is not None:
+            line["c"] = color
+        self.push(line)
+
+    def open_dialog(
+        self, did: str, kind: str, msg: str, *, title: str | None = None, default: str | None = None, timeout: int = 60
+    ) -> None:
+        d: dict[str, Any] = {"t": "dlg", "id": did, "kind": kind, "msg": msg, "timeout": timeout}
+        if title is not None:
+            d["title"] = title
+        if default is not None:
+            d["def"] = default
+        self.dialogs[did] = d
+        self.push(d)
+
+    def close_dialog(self, did: str, notify: bool = True) -> None:
+        self.dialogs.pop(did, None)
+        if notify:
+            self.push({"t": "dlg", "id": did, "close": True})
+
     # ---- protocol ---------------------------------------------------------
 
     def first_page(self) -> str | None:
@@ -138,6 +168,19 @@ class FakeDevice:
             return c.deliver({"t": "sys", "cmd": "info", **self.info, "up": self.up_ms})
         if kind == "sys" and msg.get("cmd") == "reboot":
             return c.deliver({"t": "sys", "cmd": "reboot", "ok": True})
+        if kind == "sys" and msg.get("cmd") == "ota.url":
+            if "otaurl" not in self.caps:
+                return c.deliver({"t": "err", "code": 8, "msg": "capability not available", "ref": "ota.url"})
+            return c.deliver({"t": "sys", "cmd": "ota.url", "ok": True})
+        if kind == "dlg":
+            return self._dlg(c, msg)
+        return None
+
+    def _dlg(self, c: FakeTransport, msg: dict[str, Any]) -> None:
+        if msg.get("id") not in self.dialogs:
+            return c.deliver({"t": "err", "code": 6, "msg": "unknown dialog", "ref": "dlg"})
+        self.answers.append(msg)
+        self.close_dialog(msg["id"])
         return None
 
     def _base_hello(self) -> dict[str, Any]:
@@ -190,9 +233,15 @@ class FakeDevice:
         self._authenticated(c)
 
     def _authenticated(self, c: FakeTransport) -> None:
+        """ui, upd, log history, open dialogs: the order of firmware Core::afterAuth."""
         c.authed = True
         c.page = self.first_page()
         self._send_ui(c)
+        for lines in self.log_history.values():
+            for line in lines:
+                c.deliver(line)
+        for d in self.dialogs.values():
+            c.deliver(d)
 
     def _send_ui(self, c: FakeTransport) -> None:
         c.deliver({"t": "ui", "rev": self.rev, "w": self.widgets})

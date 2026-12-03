@@ -14,7 +14,7 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.espface.const import DOMAIN
 from tests.fakes import FakeDevice
-from tests.ha.conftest import DEVICE_ID, settle, setup_entry, until
+from tests.ha.conftest import DEVICE_ID, eid, settle, setup_entry, state, until
 
 WIDGETS: list[dict[str, Any]] = [
     {"id": "main", "ty": "page", "lbl": "Main"},
@@ -76,18 +76,6 @@ VALUES: dict[str, Any] = {
 @pytest.fixture
 def device() -> FakeDevice:
     return FakeDevice(widgets=WIDGETS, values=VALUES, caps=["info", "reboot"])
-
-
-def eid(hass: HomeAssistant, domain: str, wid: str) -> str | None:
-    return er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{DEVICE_ID}_{wid}")
-
-
-def state(hass: HomeAssistant, domain: str, wid: str) -> Any:
-    entity_id = eid(hass, domain, wid)
-    assert entity_id, f"no {domain} entity for {wid}"
-    st = hass.states.get(entity_id)
-    assert st is not None, entity_id
-    return st
 
 
 async def test_mapping_per_type(hass: HomeAssistant, device: FakeDevice) -> None:
@@ -154,9 +142,12 @@ async def test_mapping_per_type(hass: HomeAssistant, device: FakeDevice) -> None
     assert state(hass, "sensor", "t3").state == "SN1"
     assert state(hass, "button", "b1").state == STATE_UNKNOWN
 
+    assert state(hass, "light", "col").state == STATE_ON
+    assert state(hass, "sensor", "ch-a").state == STATE_UNKNOWN
+
     ent_reg = er.async_get(hass)
     widget_uids = {e.unique_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)}
-    for wid in ("t2", "ch", "joy", "col", "hdr", "main"):
+    for wid in ("t2", "ch", "joy", "hdr", "main"):
         assert f"{DEVICE_ID}_{wid}" not in widget_uids
     assert all("hunter2" not in str(s.state) for s in hass.states.async_all())
 

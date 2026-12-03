@@ -4,9 +4,12 @@ Custom integration `espface`: connects Home Assistant to espFace devices and tur
 
 ```
 custom_components/espface/
-  client/        protocol client without Home Assistant imports (codec, HMAC, session, backoff, aiohttp transport)
-  device.py      runtime object per config entry: session, entity diff, device registry, repair issue
+  client/        protocol client without Home Assistant imports (codec, HMAC, session, backoff, aiohttp transport,
+                 src resolution, GitHub release parsing)
+  entity.py      widget-to-entity mapping (widget_specs), the `ha` hint, base entity classes
+  device.py      runtime object per config entry: session, entity diff, events, device registry, repair issue
   config_flow.py zeroconf, manual host, PIN, reauth, reconfigure
+  services.py    the espface.answer_dialog action (services.yaml, icons.json)
   sensor.py ...  one module per entity platform
 tests/
   client/        unit tests against protocol/vectors and an in-memory device (tests/fakes.py)

@@ -8,7 +8,8 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.espface.const import DOMAIN
@@ -57,6 +58,24 @@ async def setup_entry(hass: HomeAssistant, token: str | None = None) -> MockConf
     await hass.config_entries.async_setup(entry.entry_id)
     await settle(hass)
     return entry
+
+
+def eid(hass: HomeAssistant, domain: str, key: str) -> str | None:
+    """Entity id of the entity with unique id `<device>_<key>`."""
+    return er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{DEVICE_ID}_{key}")
+
+
+def state(hass: HomeAssistant, domain: str, key: str) -> State:
+    entity_id = eid(hass, domain, key)
+    assert entity_id, f"no {domain} entity for {key}"
+    st = hass.states.get(entity_id)
+    assert st is not None, entity_id
+    return st
+
+
+def entity(hass: HomeAssistant, domain: str, key: str) -> Any:
+    """The entity object, for attributes that do not show in the state."""
+    return hass.data["entity_components"][domain].get_entity(eid(hass, domain, key))
 
 
 async def settle(hass: HomeAssistant) -> None:

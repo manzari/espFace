@@ -1,4 +1,4 @@
-"""Binary sensors: `led` and read-only `switch` widgets."""
+"""Binary sensors: `led`, read-only `switch` and one per option of a read-only `flags` widget."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import EspFaceConfigEntry
 from .client import is_number
 from .device import EspFaceDevice
-from .entity import EntitySpec, WidgetEntity
+from .entity import EntitySpec, FlagEntity, WidgetEntity
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: EspFaceConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
@@ -20,12 +20,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: EspFaceConfigEntry, asyn
 
 
 def create(device: EspFaceDevice, key: str, spec: EntitySpec) -> BinarySensorEntity:
-    return LedBinarySensor(device, key, spec) if spec.kind == "led" else SwitchBinarySensor(device, key, spec)
+    cls = {"led": LedBinarySensor, "flag": FlagBinarySensor}.get(spec.kind, SwitchBinarySensor)
+    return cls(device, key, spec)
 
 
 class SwitchBinarySensor(WidgetEntity, BinarySensorEntity):
     def _refresh_widget(self, w: dict[str, Any], value: Any) -> None:
         self._attr_is_on = value if isinstance(value, bool) else None
+
+
+class FlagBinarySensor(FlagEntity, BinarySensorEntity):
+    pass
 
 
 class LedBinarySensor(WidgetEntity, BinarySensorEntity):
