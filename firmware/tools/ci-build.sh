@@ -15,11 +15,13 @@ build() { # $1 ino, $2 board, $3 extra flags, $4 extra lib_deps, $5 project_opti
   log=$(mktemp); ino=$1; board=$2; flags=$3; optfile=$5
   ld="bblanchon/ArduinoJson@^7.2.0"; [ -n "$4" ] && ld="$ld, $4"
   set --
-  [ -f "tools/boards/$board.platform" ] && set -- "$@" --project-option="platform=$(cat "tools/boards/$board.platform")"
+  # A fork platform gets its own core dir: installed next to the stock one, pio picks it for every board.
+  core="${PLATFORMIO_CORE_DIR:-$HOME/.platformio}"
+  [ -f "tools/boards/$board.platform" ] && { set -- "$@" --project-option="platform=$(cat "tools/boards/$board.platform")"; core="$core/$board"; }
   [ -f "tools/boards/$board.flags" ] && flags="$(cat "tools/boards/$board.flags") $flags"
   [ -f "tools/boards/$board.options" ] && while read -r o; do [ -n "$o" ] && set -- "$@" --project-option="$o"; done < "tools/boards/$board.options"
   [ -n "$optfile" ] && while read -r o; do [ -n "$o" ] && set -- "$@" --project-option="$o"; done < "$optfile"
-  if pio ci --lib . --board "$board" --project-option="lib_deps=$ld" --project-option="build_flags=-DCORE_DEBUG_LEVEL=0 $flags" "$@" "$ino" > "$log" 2>&1; then
+  if PLATFORMIO_CORE_DIR="$core" pio ci --lib . --board "$board" --project-option="lib_deps=$ld" --project-option="build_flags=-DCORE_DEBUG_LEVEL=0 $flags" "$@" "$ino" > "$log" 2>&1; then
     ram=$(grep -oE 'RAM:.*used +[0-9]+ bytes' "$log" | grep -oE '[0-9]+ bytes' | head -1 | grep -oE '[0-9]+')
     flash=$(grep -oE 'Flash:.*used +[0-9]+ bytes' "$log" | grep -oE '[0-9]+ bytes' | head -1 | grep -oE '[0-9]+')
     rm -f "$log"; echo "$ram $flash"
