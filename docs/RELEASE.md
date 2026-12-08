@@ -142,12 +142,13 @@ hosts.
 
 ## 7. Google Play - deferred
 
-Not part of 1.0. When it happens: [`apps/mobile/RELEASE.md`](../apps/mobile/RELEASE.md).
+Not part of 1.0. When it happens: [`apps/mobile/RELEASE.md`](../apps/mobile/RELEASE.md). The Codemagic workflows in
+`codemagic.yaml` build the bundle, upload it and promote it between tracks; each is started by hand.
 
 ## 8. Apple App Store - deferred
 
-Not part of 1.0 (needs a Mac and the Apple developer account). When it happens:
-[`apps/mobile/RELEASE.md`](../apps/mobile/RELEASE.md).
+Not part of 1.0 (needs the Apple developer account; Codemagic's `ios-release` builds and uploads the IPA, so no Mac).
+When it happens: [`apps/mobile/RELEASE.md`](../apps/mobile/RELEASE.md).
 
 ## 9. Home Assistant integration (HACS)
 

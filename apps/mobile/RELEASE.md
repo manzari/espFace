@@ -1,6 +1,6 @@
 # Releasing the espFace app
 
-Targets for 1.0: **F-Droid through the personal repo `fdroid.manzari.dev` now**; Google Play and the App Store later (sections marked *deferred*). Nothing in this repo publishes anything; every upload below is a manual step with the owner's keys.
+Targets for 1.0: **F-Droid through the personal repo `fdroid.manzari.dev` now**; Google Play and the App Store later (sections marked *deferred*). Nothing publishes on its own: the F-Droid upload is a manual step with the owner's keys, and the store workflows in `codemagic.yaml` run only when started by hand.
 
 App ids: Android `dev.manzari.espface` (Gradle needs lowercase), iOS `dev.manzari.espFace`. Licence MIT. No Google services, no analytics.
 
@@ -133,15 +133,49 @@ scripts/screenshots.sh     # runs the test with ESPFACE_SCREENSHOTS=1, then stri
 
 Privacy policy: <https://espface.manzari.dev/docs/guide/privacy> (`docs/site/guide/privacy.md`).
 
+## Codemagic (Play and App Store uploads)
+
+[`codemagic.yaml`](../../codemagic.yaml) in the repository root builds the store packages and uploads them. Every workflow is started by hand, and none of them releases anything to users.
+
+| Workflow | Does |
+|---|---|
+| `android-release` | builds the signed AAB and uploads it to the Play internal track as a draft |
+| `android-promote-closed` | promotes the latest internal release to the closed test (`alpha`) |
+| `android-promote-open` | promotes the latest closed test release to the open test (`beta`) |
+| `android-promote-production` | promotes the latest open test release to production |
+| `ios-release` | builds the signed IPA and uploads it to App Store Connect, not submitted to TestFlight or review |
+
+All run on `mac_mini_m2`, the only machine Codemagic's free build minutes apply to; with paid minutes `linux_x2` is cheaper and enough for the Android workflows. Flutter is pinned to the version in `docker/flutter.Dockerfile` and `.forgejo/workflows/ci.yml`; change the three together.
+
+One-time setup in Codemagic:
+
+1. **Add application → Other** with the SSH clone URL `ssh://git@git.hauptstadt.monster/manzari/espFace.git`. Let Codemagic generate an SSH key and add its public key as a read-only deploy key in Forgejo (repository Settings → Deploy keys). Pick **codemagic.yaml** as the configuration; Codemagic reads it from the branch being built.
+2. Codemagic has no webhooks for Forgejo: start a build with **Start new build** and pick the workflow.
+3. Android keystore: **Team settings → codemagic.yaml settings → Code signing identities → Android keystores**. Upload the keystore that `storeFile` in `android/key.properties` names, with the alias and passwords from that file, under the reference name **`espface_release_key`**. `android-release` writes `key.properties` on the build machine from it and stops if the keystore is missing.
+4. Play credentials: an environment variable group **`google_play`** with the secret `GCLOUD_SERVICE_ACCOUNT_CREDENTIALS`, the contents of a service account's JSON key. Create the service account in Google Cloud (enable the **Google Play Android Developer API** first) and invite its email in Play Console → **Users and permissions** with release permissions for this app.
+5. Apple: **Team settings → Team integrations → Developer Portal**, an App Store Connect API key with the **App Manager** role, named **`codemagic`**. Under **Code signing identities**, an **Apple Distribution** certificate and an **App Store** provisioning profile for `dev.manzari.espFace`.
+
+Every store release: bump `version:` in `pubspec.yaml` (both stores reject a build number they already have), push, start `android-release`, `ios-release` or both, then publish from Play Console or App Store Connect.
+
 ## Google Play (deferred)
 
 Needs the owner's Play developer account. First upload:
 
 1. Create the app in Play Console: name espFace, default language en-US, app, free.
-2. App signing. Play requires Play App Signing for new apps. Two choices:
-   - **Recommended: upload your own app signing key** ("Use a different key" → export with Play's PEPK tool from `espface-release.jks`), then generate a separate upload key. Play-installed and F-Droid-installed copies then share one signature, so users can switch sources without reinstalling.
-   - Let Google generate the app signing key and use `espface-release.jks` as the upload key. Simpler, but Play and F-Droid builds are then signed differently and cannot update each other.
-3. Upload `app-release.aab` (versionCode 10) to an internal testing track first.
+2. App signing, **before the first upload: it cannot be changed later**. Play requires Play App Signing for new apps. Two choices:
+   - **Recommended: upload your own app signing key** (App integrity → App signing → "Export and upload a key from Java keystore"; that dialog offers `pepk.jar` and `encryption_public_key.pem`). Play-installed and F-Droid-installed copies then share one signature, so users can switch sources without reinstalling. `$KEYSTORE` is the `storeFile` from `android/key.properties`; the command asks for the store and key passwords. If Play Console shows a different command, use that one.
+
+     ```sh
+     java -jar pepk.jar --keystore="$KEYSTORE" --alias=espface \
+       --output=play-signing-key.zip --include-cert --rsa-aes-encryption \
+       --encryption-key-path=encryption_public_key.pem
+     ```
+
+     Upload the zip in the same dialog, then delete it.
+   - Let Google generate the app signing key and use the release key as the upload key. Simpler, but Play and F-Droid builds are then signed differently and cannot update each other.
+
+   Codemagic signs every bundle with `espface_release_key`, so that keystore has to be the upload key Play expects: the release key, unless you register a separate upload key and give Codemagic that one instead.
+3. **Upload the first bundle by hand**: Google's API cannot upload to an app that has never had a build. Build it with `scripts/flutter.sh build appbundle --release` (versionCode 10) and upload `app-release.aab` to the internal testing track. Every later bundle comes from `android-release`.
 4. Store listing: texts and images from `fastlane/metadata/android/en-US/`, category Tools, contact mail@manzari.dev, privacy policy URL above.
 5. App content: privacy policy URL, no ads, target audience 18+ (technical tool, not for children), content rating questionnaire (no user-generated content shared, no violence: rated Everyone), news app no, government app no, financial features none, health none.
 6. Data safety:
@@ -150,25 +184,24 @@ Needs the owner's Play developer account. First upload:
    - The OSM tile and GitHub requests are user-initiated fetches of public content that the developer never receives; they are not "collection" in Play's definition.
 7. Permission declarations: none of the app's permissions needs a declaration form. Bluetooth scan is `neverForLocation`; `ACCESS_FINE_LOCATION` is limited to `maxSdkVersion=30` (needed for BLE scans on Android ≤ 11, foreground only, no background location). Camera is used only for QR codes.
 8. Target API: `targetSdk` follows Flutter's default (36), which meets Play's current requirement.
-9. Promote internal → closed testing (new personal accounts need 12 testers for 14 days before production) → production.
+9. Promote internal → closed testing (new personal accounts need 12 testers for 14 days before production) → open testing → production with the `android-promote-*` workflows. Play accepts only drafts until the first release has been rolled out in the Console, so the workflows create drafts and the rollout is a click in Play Console. After that first rollout, set `submit_as_draft: false` and `RELEASE_STATUS: completed` in `codemagic.yaml`.
 
-## App Store (deferred, needs a Mac)
+## App Store (deferred)
 
 Prepared without a Mac: bundle id `dev.manzari.espFace`, display name and `CFBundleName` espFace, version from `pubspec.yaml` (`FLUTTER_BUILD_NAME`/`FLUTTER_BUILD_NUMBER`), `ITSAppUsesNonExemptEncryption = false` (HMAC-SHA256 for authentication only, OS TLS), usage strings (local network, Bonjour `_espface._tcp`, camera, Bluetooth), `Runner/PrivacyInfo.xcprivacy` (no tracking, no collected data; required-reason APIs: UserDefaults `CA92.1` via shared_preferences, file timestamps `3B52.1` for the user-picked OTA file), app icon set without alpha. Plugins ship their own privacy manifests.
 
-Not verified here (no Xcode): that the project builds, that the privacy manifest is picked up, CocoaPods/SwiftPM resolution of the camera plugin, BLE and Bonjour behaviour on a real iPhone.
+Not verified here (no Xcode): that the project builds, that the privacy manifest is picked up, CocoaPods/SwiftPM resolution of the camera plugin, BLE and Bonjour behaviour on a real iPhone. The first `ios-release` run is the first iOS build of this project, so expect to fix build errors there.
 
-Checklist on the Mac:
+Checklist. Codemagic builds, signs and uploads, so only the steps that say so need a Mac:
 
-1. Install Xcode (current), Flutter 3.44.0, CocoaPods. `cd apps/mobile && flutter pub get && cd ios && pod install` (if the project uses CocoaPods).
-2. Apple Developer account: create the App ID `dev.manzari.espFace` (no extra capabilities), and the app record in App Store Connect (name espFace, SKU espface, primary language English, bundle id above).
-3. Open `ios/Runner.xcworkspace`, Runner target → Signing & Capabilities: select the team, automatic signing. Check Info.plist and that `PrivacyInfo.xcprivacy` is in Copy Bundle Resources.
-4. Smoke test on a device: WiFi device via mDNS, BLE device, QR scan, PIN pairing, OTA push.
-5. `flutter build ipa --release` then upload `build/ios/ipa/*.ipa` with Transporter (or Xcode Organizer → Distribute App → App Store Connect).
-6. Xcode Organizer → Generate Privacy Report; App Store Connect → App Privacy: "Data Not Collected".
-7. Listing: name espFace, subtitle "ESP32 control panel, no cloud", description from `full_description.txt` (drop the Android-only USB/Bluetooth Classic parts: iOS supports WiFi and BLE only), keywords `esp32,iot,ble,arduino,dashboard,maker`, category Utilities (secondary Developer Tools), support URL https://git.hauptstadt.monster/manzari/espFace/issues, privacy URL above, screenshots 6.9" (1320×2868) and 6.5" taken on the Mac simulator.
-8. Export compliance is answered by `ITSAppUsesNonExemptEncryption`. Review notes: explain that the app needs an espFace device; offer the fake device (`tools/fake-device`, docs "Fake device") or a demo video.
-9. TestFlight first, then submit for review.
+1. Apple Developer account (paid membership): create the App ID `dev.manzari.espFace` (no extra capabilities), and the app record in App Store Connect (name espFace, SKU espface, primary language English, bundle id above). Codemagic cannot create the app record.
+2. Finish the Apple part of the Codemagic setup above and run `ios-release`. It applies the App Store profile to `ios/Runner.xcodeproj`, runs `flutter build ipa --release` and uploads the IPA to App Store Connect.
+3. Without Codemagic, on a Mac: Xcode (current), Flutter 3.44.0, CocoaPods; `flutter pub get`, select the team under Runner → Signing & Capabilities in `ios/Runner.xcworkspace`, `flutter build ipa --release`, then upload `build/ios/ipa/*.ipa` with Transporter.
+4. Add the build to TestFlight and smoke test on a device: WiFi device via mDNS, BLE device, QR scan, PIN pairing, OTA push.
+5. App Store Connect → App Privacy: "Data Not Collected". On a Mac, Xcode Organizer → Generate Privacy Report cross-checks `PrivacyInfo.xcprivacy`.
+6. Listing: name espFace, subtitle "ESP32 control panel, no cloud", description from `full_description.txt` (drop the Android-only USB/Bluetooth Classic parts: iOS supports WiFi and BLE only), keywords `esp32,iot,ble,arduino,dashboard,maker`, category Utilities (secondary Developer Tools), support URL https://git.hauptstadt.monster/manzari/espFace/issues, privacy URL above, screenshots 6.9" (1320×2868) and 6.5" taken on the Mac simulator.
+7. Export compliance is answered by `ITSAppUsesNonExemptEncryption`. Review notes: explain that the app needs an espFace device; offer the fake device (`tools/fake-device`, docs "Fake device") or a demo video.
+8. Submit for review in App Store Connect; `ios-release` never submits a build itself.
 
 ## Decisions for the owner
 
