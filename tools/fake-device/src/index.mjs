@@ -2,7 +2,8 @@
 // espFace fake device: reference implementation of the device side of protocol v1 over WebSocket.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { randomBytes, createHmac, createHash, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { METHODS, respond, pskOf, Channel, hmacPin } from "./enc.mjs";
 import { WebSocketServer } from "ws";
 import { widgets as demoWidgets, initialValues, validValue, hugeUi } from "./demo-ui.mjs";
 
@@ -11,7 +12,7 @@ const FW = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), 
 const FLUSH_MS = 100;
 const LOCK_AFTER = 5;
 const LOCK_SECONDS = 60;
-const ERR = { json: 1, big: 2, unauth: 3, locked: 4, pin: 5, id: 6, value: 7, cap: 8, busy: 9, ota: 10 };
+const ERR = { json: 1, big: 2, unauth: 3, locked: 4, pin: 5, id: 6, value: 7, cap: 8, busy: 9, ota: 10, enc: 11 };
 
 export class FakeDevice {
   constructor(opts = {}) {
@@ -29,6 +30,8 @@ export class FakeDevice {
     this.slowUi = opts.slowUi ?? false;          // send `ui` as many small WebSocket fragments with delays
     this.flakyAuth = opts.flakyAuth ?? false;    // the first correct auth is answered with err 5 once
     this.noPageAll = opts.noPageAll ?? false;    // answer page all:true with err 6 like firmware 1.0.0
+    this.enc = opts.enc ?? true;                 // false: ignore kx in hello like firmware before the encrypted channel
+    this.requireEnc = opts.requireEnc ?? false;  // refuse a hello without kx with err 11
     this.fragmentSize = opts.fragmentSize ?? 512;
     this.fragmentDelay = opts.fragmentDelay ?? 20;
     const huge = opts.hugeUi ? hugeUi(opts.hugeUi === true ? 400 : Number(opts.hugeUi)) : null;
@@ -88,17 +91,20 @@ export class FakeDevice {
   onConnect(ws) {
     const c = { ws, authed: false, nonce: null, kind: "app", page: this.firstPage(), allPages: false, dirty: new Set(), flushTimer: null, hello: false, queue: [], pumping: false, sent: 0 };
     this.clients.add(c);
-    const rx = (data, isBinary) => (isBinary ? this.onBinary(c, data) : this.onText(c, data));
+    const rx = (data, isBinary) => (c.chan ? isBinary && this.onRecord(c, data) : isBinary ? this.onBinary(c, data) : this.onText(c, data));
     ws.on("message", (data, isBinary) => (this.latency ? setTimeout(rx, this.latency, data, isBinary) : rx(data, isBinary)));
     ws.on("close", () => { this.clients.delete(c); clearTimeout(c.flushTimer); c.queue.length = 0; });
     ws.on("error", () => {});
   }
 
+  // In an encrypted session a message leaves as sealed records, one binary frame each (PROTOCOL.md 8.3).
   send(c, msg) {
     if (c.ws.readyState !== 1) return;
     const text = JSON.stringify(msg);
-    if (!this.latency && !this.slowUi && !this.dropEvery) return c.ws.send(text);
-    c.queue.push({ text, ui: msg.t === "ui" });
+    const slow = msg.t === "ui" && this.slowUi;
+    const recs = c.chan ? c.chan.sealMessage(Buffer.from(text, "utf8"), slow ? { chunk: this.fragmentSize } : {}) : null;
+    if (!this.latency && !this.slowUi && !this.dropEvery) { if (recs) for (const r of recs) c.ws.send(r); else c.ws.send(text); return; }
+    c.queue.push({ text, recs, ui: msg.t === "ui" });
     this.pump(c);
   }
 
@@ -113,6 +119,7 @@ export class FakeDevice {
       if (c.ws.readyState !== 1) { c.queue.length = 0; return done(); }
       const drop = this.dropEvery && ++c.sent >= this.dropEvery;
       const after = () => { if (drop) { c.sent = 0; c.ws.close(4000, "drop-every"); } done(); };
+      if (item.recs) return this.sendRecords(c, item.recs, item.ui && this.slowUi ? this.fragmentDelay : 0, after);
       if (item.ui && this.slowUi) return this.sendFragmented(c, item.text, after);
       c.ws.send(item.text, after);
     };
@@ -130,8 +137,38 @@ export class FakeDevice {
     };
     step();
   }
+  sendRecords(c, recs, delay, cb) {
+    let i = 0;
+    const step = () => {
+      if (c.ws.readyState !== 1) return cb();
+      c.ws.send(recs[i++], () => { if (i >= recs.length) cb(); else if (delay) setTimeout(step, delay); else step(); });
+    };
+    step();
+  }
   err(c, code, msg, ref) { this.send(c, { t: "err", code, msg, ...(ref ? { ref } : {}) }); }
   broadcast(msg, filter = () => true) { for (const c of this.clients) if (c.authed && filter(c)) this.send(c, msg); }
+
+  onRecord(c, rec) {
+    const m = c.chan.open(rec);
+    if (!m) return;
+    if (m.oversize) return this.err(c, ERR.big, "message too large");
+    if (m.binary) this.onBinary(c, m.data); else this.onText(c, m.data);
+  }
+
+  // Key exchange asked for in hello (PROTOCOL.md 8.1). The kx answer is the last plaintext frame.
+  onKx(c, m) {
+    const method = typeof m.kx.m === "string" ? m.kx.m : "";
+    const msg1 = typeof m.kx.d === "string" && /^([0-9a-f]{2})+$/.test(m.kx.d) ? Buffer.from(m.kx.d, "hex") : null;
+    let hs = null;
+    if (msg1 && method === "nn") hs = respond("nn", msg1);
+    else if (msg1 && method === "psk") for (const tok of this.tokens) if ((hs = respond("psk", msg1, { psk: pskOf(tok) }))) break;
+    if (!hs) return this.send(c, { t: "kx", m: method.slice(0, 32), ms: METHODS });
+    this.send(c, { t: "kx", m: method, d: hs.msg2.toString("hex") });
+    c.chan = new Channel(hs.d2c, hs.c2d);
+    c.h = hs.h;
+    c.keyed = method === "psk";
+    this.onHello(c, m);
+  }
 
   onText(c, data) {
     if (data.length > 2048) return this.err(c, ERR.big, "message too large");
@@ -148,10 +185,12 @@ export class FakeDevice {
   onHello(c, m) {
     const authed = [...this.clients].filter((x) => x.authed && x !== c).length;
     if (authed >= this.maxClients) { this.err(c, ERR.busy, "too many clients", "hello"); return c.ws.close(); }
+    if (!c.chan && this.enc && m.kx && typeof m.kx === "object") return this.onKx(c, m);
+    if (!c.chan && this.requireEnc) return this.err(c, ERR.enc, "encryption required", "hello");
     c.hello = true;
     c.kind = m.client === "web" || m.client === "hub" ? m.client : "app";   // unknown kinds count as app, like the firmware
     const base = { t: "hello", v: PROTO_V, name: this.name, id: this.id, proj: this.proj, icon: "thermostat", fw: FW, auth: this.pin ? "pin" : "none", up: this.up(), caps: this.caps() };
-    if (!this.pin || (m.tok && this.tokens.has(m.tok))) {
+    if (!this.pin || c.keyed || (m.tok && this.tokens.has(m.tok))) {
       this.send(c, { ...base, ok: true });
       return this.authenticated(c);
     }
@@ -168,7 +207,7 @@ export class FakeDevice {
     const lock = this.lockLeft();
     if (lock) return this.send(c, { t: "auth", ok: false, lock });
     if (!c.nonce || typeof m.mac !== "string") return this.err(c, ERR.pin, "bad auth", "auth");
-    const expect = hmacPin(this.pin, c.nonce, this.id);
+    const expect = hmacPin(this.pin, c.nonce, this.id, c.h ?? "");
     const ok = m.mac.length === expect.length && timingSafeEqual(Buffer.from(m.mac), Buffer.from(expect));
     c.nonce = null;
     if (!ok) {
@@ -394,23 +433,22 @@ export class FakeDevice {
   }
 }
 
-export function hmacPin(pin, nonceHex, deviceId) {
-  return createHmac("sha256", Buffer.from(pin, "utf8")).update(nonceHex + deviceId).digest("hex");
-}
+export { hmacPin };
 
 // ---- CLI ---------------------------------------------------------------
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/^.*\//, ""))) {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log("usage: espface-fake-device [--port=8080] [--pin=1234] [--name=Boiler] [--id=a1b2c3] [--no-sim]\n" +
-      "  hardening: [--drop-every N] [--latency ms] [--slow-ui] [--max-clients N] [--flaky-auth] [--huge-ui[=N]] [--no-page-all]");
+      "  hardening: [--drop-every N] [--latency ms] [--slow-ui] [--max-clients N] [--flaky-auth] [--huge-ui[=N]] [--no-page-all]\n" +
+      "  encryption: [--no-enc] [--require-enc]");
     process.exit(0);
   }
   const dev = new FakeDevice({
     pin: args.pin, name: args.name, id: args.id, simulate: !args["no-sim"],
     dropEvery: Number(args["drop-every"] ?? 0), latency: Number(args.latency ?? 0), slowUi: !!args["slow-ui"],
     maxClients: args["max-clients"] !== undefined ? Number(args["max-clients"]) : undefined,
-    flakyAuth: !!args["flaky-auth"], noPageAll: !!args["no-page-all"], hugeUi: args["huge-ui"] === true ? true : args["huge-ui"] ? Number(args["huge-ui"]) : false,
+    flakyAuth: !!args["flaky-auth"], noPageAll: !!args["no-page-all"], enc: !args["no-enc"], requireEnc: !!args["require-enc"], hugeUi: args["huge-ui"] === true ? true : args["huge-ui"] ? Number(args["huge-ui"]) : false,
   });
   dev.listen(Number(args.port ?? process.env.PORT ?? 8080));
 }
@@ -423,7 +461,7 @@ export function parseArgs(argv) {
     if (!a.startsWith("--")) continue;
     const [k, v] = a.slice(2).split("=");
     if (v !== undefined) out[k] = v;
-    else if (i + 1 < argv.length && !argv[i + 1].startsWith("--") && !["slow-ui", "flaky-auth", "no-sim", "no-page-all", "help"].includes(k)) out[k] = argv[++i];
+    else if (i + 1 < argv.length && !argv[i + 1].startsWith("--") && !["slow-ui", "flaky-auth", "no-sim", "no-page-all", "no-enc", "require-enc", "help"].includes(k)) out[k] = argv[++i];
     else out[k] = true;
   }
   return out;

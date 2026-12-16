@@ -7,6 +7,7 @@
     "ident": { "type": "string", "pattern": "^[A-Za-z0-9_]{1,15}$" },
     "hex32": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
     "hex64": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "hex96": { "type": "string", "pattern": "^[0-9a-f]{96}$" },
     "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
     "deviceId": { "type": "string", "pattern": "^[0-9a-f]{6,12}$" },
     "cap": { "enum": ["wifi", "ota", "otaurl", "chart", "ble", "ntp", "ntfy", "pin", "reboot", "info"] },
@@ -41,7 +42,16 @@
         "t": { "const": "hello" },
         "v": { "type": "integer", "minimum": 1 },
         "client": { "enum": ["app", "web", "hub"] },
-        "tok": { "$ref": "#/$defs/hex32" }
+        "tok": { "$ref": "#/$defs/hex32" },
+        "kx": {
+          "type": "object",
+          "required": ["m", "d"],
+          "properties": { "m": { "type": "string", "pattern": "^[a-z0-9]{1,8}$" }, "d": { "type": "string", "pattern": "^([0-9a-f]{2}){32,256}$" } },
+          "allOf": [
+            { "if": { "properties": { "m": { "const": "nn" } } }, "then": { "properties": { "d": { "$ref": "#/$defs/hex64" } } } },
+            { "if": { "properties": { "m": { "const": "psk" } } }, "then": { "properties": { "d": { "$ref": "#/$defs/hex96" } } } }
+          ]
+        }
       }
     },
     "c2d_auth": {
@@ -124,7 +134,8 @@
         { "$ref": "#/$defs/d2c_prop" },
         { "$ref": "#/$defs/d2c_dlg" },
         { "$ref": "#/$defs/d2c_sys" },
-        { "$ref": "#/$defs/d2c_err" }
+        { "$ref": "#/$defs/d2c_err" },
+        { "$ref": "#/$defs/d2c_kx" }
       ]
     },
     "d2c_hello": {
@@ -272,10 +283,21 @@
       "required": ["t", "code", "msg"],
       "properties": {
         "t": { "const": "err" },
-        "code": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "code": { "type": "integer", "minimum": 1, "maximum": 11 },
         "msg": { "type": "string", "maxLength": 128 },
         "ref": { "type": "string", "maxLength": 16 }
       }
+    },
+    "d2c_kx": {
+      "type": "object",
+      "required": ["t", "m"],
+      "properties": {
+        "t": { "const": "kx" },
+        "m": { "type": "string", "maxLength": 32 },
+        "d": { "$ref": "#/$defs/hex96" },
+        "ms": { "type": "array", "maxItems": 8, "items": { "type": "string", "pattern": "^[a-z0-9]{1,8}$" }, "uniqueItems": true }
+      },
+      "oneOf": [ { "required": ["d"], "not": { "required": ["ms"] } }, { "required": ["ms"], "not": { "required": ["d"] } } ]
     }
   }
 }

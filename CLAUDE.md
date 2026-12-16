@@ -14,7 +14,7 @@ Run these from the repository root unless a line says otherwise.
 # protocol schema + vectors
 docker run --rm -v "$PWD":/w -w /w/protocol node:22-alpine sh -c "npm ci && npm test"
 
-# fake device on ws://localhost:18080/ws (host 8080 is often taken); knobs: --drop-every N --latency ms --slow-ui --huge-ui --max-clients N --flaky-auth --no-page-all
+# fake device on ws://localhost:18080/ws (host 8080 is often taken); knobs: --drop-every N --latency ms --slow-ui --huge-ui --max-clients N --flaky-auth --no-page-all --no-enc --require-enc
 docker build -f docker/fake-device.Dockerfile -t espface-fake . && docker run --rm -p 18080:8080 espface-fake --pin=1234
 
 # firmware: native unit tests (ASAN), then the ESP32 example x board matrix + footprint.md

@@ -5,7 +5,7 @@
   "type": "module",
   "description": "espFace protocol v1: JSON schema, test vectors, validator",
   "scripts": {
-    "test": "node test/validate.mjs"
+    "test": "node test/validate.mjs && node enc/gen.mjs --check"
   },
   "devDependencies": {
     "ajv": "^8.17.1",

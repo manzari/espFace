@@ -28,6 +28,8 @@ Flags to simulate bad networks and device limits (`--k=v` and `--k v` both work)
 | `--flaky-auth` | the first correct `auth` is answered with `err` 5 once; the client must send a new `hello` and retry |
 | `--huge-ui[=N]` | demo UI plus N (default 400) generated widgets over extra pages and groups, about 100 KB of JSON (the schema caps `ui.w` at 500 entries) |
 | `--no-page-all` | behaves like firmware 1.0.0 for `{"t":"page","all":true}`: answers `err` 6 with `ref:"page"` and keeps per-page filtering, so clients can test their fallback |
+| `--no-enc` | behaves like firmware before the encrypted channel: `kx` in `hello` is ignored and the session is plaintext, so clients can test their fallback and their downgrade check |
+| `--require-enc` | refuses a `hello` without `kx` with `err` 11 |
 
 ```
 docker run --rm -p 18080:8080 espface-fake --pin=1234 --drop-every 8 --latency 50
@@ -40,3 +42,5 @@ Without `--no-page-all` the device supports `{"t":"page","all":true}` (values of
 Some demo widgets carry `ha` hub hints (PROTOCOL.md §5.1) for the Home Assistant integration: `temp` (`dc:"temperature"`, `sc:"measurement"`), `disp` (`dc:"pressure"`, `sc:"measurement"`), `now` (`cat:"diag"`), `n` (`cat:"config"`), and `erase` (`hide:true`, it is destructive and stays out of the hub). `rename` is left visible so a hub can open its prompt dialog. `prop` passes `ha` through unchanged and replaces the widget's whole `ha` object, so `dev.prop("n", { ha: { cat: "diag" } })` works from a script.
 
 Clients connect to `ws://<host>:8080/ws`. The demo UI uses every widget type across three pages, streams chart points and log lines, opens dialogs from the Erase and Rename buttons, flips props when the simulated temperature exceeds 85 °C, and implements WiFi scan/set, info, reboot, PIN change, token revoke, OTA push with MD5 check and OTA by URL.
+
+The device supports the encrypted channel of PROTOCOL.md section 8 (`nn` and `psk`) unless `--no-enc` is given; plaintext clients still work. `src/enc.mjs` is the reference implementation of both sides and the source of `protocol/enc/vectors.json`.

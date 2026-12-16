@@ -1,0 +1,17 @@
+[
+  {"name": "client hello asking for nn", "dir": "c2d", "msg": {"t": "hello", "v": 1, "client": "app", "kx": {"m": "nn", "d": "f6ed4e7170ea787c9a62104b0bca3b6efbdabc4516e7b7005d8c9a6f3ea0e21f"}}},
+  {"name": "client hello asking for psk, no token in clear", "dir": "c2d", "msg": {"t": "hello", "v": 1, "client": "hub", "kx": {"m": "psk", "d": "1127719f04d8b56cac22e3d592b88588b76e3a2043fd9d8a6890353d46bb2b097ce81cf0775e62dac6da8fc83dd5a783"}}},
+  {"name": "client hello nn with a token from a plaintext session", "dir": "c2d", "msg": {"t": "hello", "v": 1, "client": "web", "tok": "0123456789abcdef0123456789abcdef", "kx": {"m": "nn", "d": "f6ed4e7170ea787c9a62104b0bca3b6efbdabc4516e7b7005d8c9a6f3ea0e21f"}}},
+  {"name": "client hello unknown future method", "dir": "c2d", "msg": {"t": "hello", "v": 1, "client": "app", "kx": {"m": "cpace", "d": "f6ed4e7170ea787c9a62104b0bca3b6efbdabc4516e7b7005d8c9a6f3ea0e21f00"}}},
+  {"name": "client hello nn with psk sized message", "dir": "c2d", "valid": false, "msg": {"t": "hello", "v": 1, "client": "app", "kx": {"m": "nn", "d": "1127719f04d8b56cac22e3d592b88588b76e3a2043fd9d8a6890353d46bb2b097ce81cf0775e62dac6da8fc83dd5a783"}}},
+  {"name": "client hello kx without d", "dir": "c2d", "valid": false, "msg": {"t": "hello", "v": 1, "client": "app", "kx": {"m": "nn"}}},
+  {"name": "client hello kx uppercase hex", "dir": "c2d", "valid": false, "msg": {"t": "hello", "v": 1, "client": "app", "kx": {"m": "nn", "d": "F6ED4E7170EA787C9A62104B0BCA3B6EFBDABC4516E7B7005D8C9A6F3EA0E21F"}}},
+  {"name": "device kx accepted nn", "dir": "d2c", "msg": {"t": "kx", "m": "nn", "d": "7c180d125d3b201b1fcca65ab26195757974cbd0c06ebab31a0a012360b4d476a38b5eda2c819641fca9b76065aff37b"}},
+  {"name": "device kx accepted psk", "dir": "d2c", "msg": {"t": "kx", "m": "psk", "d": "5c807d13826de17ca93c37f9fa3f1ee2c9eba7d9480860d2e2ab550bf0a0a65ade3036a68b0abe0a9cd77a830c45ec37"}},
+  {"name": "device kx refused", "dir": "d2c", "msg": {"t": "kx", "m": "psk", "ms": ["nn", "psk"]}},
+  {"name": "device kx refused unknown method", "dir": "d2c", "msg": {"t": "kx", "m": "cpace", "ms": ["nn", "psk"]}},
+  {"name": "device kx with neither d nor ms", "dir": "d2c", "valid": false, "msg": {"t": "kx", "m": "nn"}},
+  {"name": "device kx with d and ms", "dir": "d2c", "valid": false, "msg": {"t": "kx", "m": "nn", "d": "7c180d125d3b201b1fcca65ab26195757974cbd0c06ebab31a0a012360b4d476a38b5eda2c819641fca9b76065aff37b", "ms": ["nn"]}},
+  {"name": "device kx short d", "dir": "d2c", "valid": false, "msg": {"t": "kx", "m": "nn", "d": "f6ed4e7170ea787c9a62104b0bca3b6efbdabc4516e7b7005d8c9a6f3ea0e21f"}},
+  {"name": "err encryption required", "dir": "d2c", "msg": {"t": "err", "code": 11, "msg": "encryption required", "ref": "hello"}}
+]
