@@ -44,15 +44,19 @@ void main() {
     final url = env['ESPFACE_FAKE_WS_DROP'];
     if (url == null || url.isEmpty) return;
     final (s, store, log) = connect(url);
-    await pair(s);
+    // Counted through the listener: with a full log history the device drops a session a few ms after it is ready.
+    int count(ConnState x) => log.where((e) => e == x).length;
+    await waitFor(() => s.state == ConnState.pin || count(ConnState.ready) > 0, what: 'hello');
+    if (count(ConnState.ready) == 0) s.submitPin(pin);
+    await waitFor(() => count(ConnState.ready) >= 1, what: 'auth');
     await waitFor(() => store.widgets.isNotEmpty, what: 'ui');
     final n = store.widgets.length;
-    await waitFor(() => s.state == ConnState.offline, timeout: const Duration(seconds: 30), what: 'drop');
+    await waitFor(() => count(ConnState.offline) >= 1, timeout: const Duration(seconds: 30), what: 'drop');
     expect(store.widgets.length, n);
-    await waitFor(() => s.state == ConnState.ready, what: 'reconnect');
+    await waitFor(() => count(ConnState.ready) >= 2, what: 'reconnect');
     expect(store.widgets.length, n);
-    await waitFor(() => s.state == ConnState.offline, timeout: const Duration(seconds: 30), what: 'second drop');
-    await waitFor(() => s.state == ConnState.ready, what: 'second reconnect');
+    await waitFor(() => count(ConnState.offline) >= 2, timeout: const Duration(seconds: 30), what: 'second drop');
+    await waitFor(() => count(ConnState.ready) >= 3, what: 'second reconnect');
     expect(log.where((x) => x == ConnState.pin).length, 1);
     expect(s.attempts, greaterThanOrEqualTo(2));
     await s.stop();

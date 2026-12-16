@@ -20,7 +20,7 @@ class BleTransport implements Transport, ChunkedTransport {
   final BleReassembler _rx;
   BleChannel? _ch;
   final List<StreamSubscription> _subs = [];
-  final _messages = StreamController<String>.broadcast();
+  final _inbound = StreamController<Inbound>.broadcast();
   final _events = StreamController<TransportEvent>.broadcast();
   final ValueNotifier<bool> _receiving = ValueNotifier(false);
   Future<void> _txQueue = Future.value();
@@ -34,7 +34,7 @@ class BleTransport implements Transport, ChunkedTransport {
   @override
   bool get isOpen => _isOpen;
   @override
-  Stream<String> get messages => _messages.stream;
+  Stream<Inbound> get inbound => _inbound.stream;
   @override
   Stream<TransportEvent> get events => _events.stream;
   @override
@@ -65,7 +65,7 @@ class BleTransport implements Transport, ChunkedTransport {
   void _onPacket(List<int> pkt) {
     final r = _rx.feed(pkt);
     _receiving.value = _rx.partial;
-    if (r == BleFeed.message && !_messages.isClosed) _messages.add(utf8.decode(_rx.message!, allowMalformed: true));
+    if (r == BleFeed.message && !_inbound.isClosed) _inbound.add(Inbound(InboundKind.raw, Uint8List.fromList(_rx.message!)));
   }
 
   void _closed([Object? reason]) {
@@ -77,10 +77,15 @@ class BleTransport implements Transport, ChunkedTransport {
   }
 
   @override
-  bool send(String text) {
+  bool send(String text) => _write(utf8.encode(text));
+
+  @override
+  bool sendRecord(Uint8List record) => _write(record);
+
+  bool _write(List<int> message) {
     final ch = _ch;
     if (!_isOpen || ch == null) return false;
-    final packets = _tx.chunk(utf8.encode(text));
+    final packets = _tx.chunk(message);
     _txQueue = _txQueue.then((_) async {
       for (final p in packets) {
         if (!_isOpen) return;
@@ -107,7 +112,7 @@ class BleTransport implements Transport, ChunkedTransport {
     } catch (_) {}
     _ch = null;
     _closed('closed by client');
-    await _messages.close();
+    await _inbound.close();
     await _events.close();
   }
 }

@@ -160,6 +160,8 @@ sealed class D2C {
         return SysMsg.from(m);
       case 'err':
         return ErrMsg.from(m);
+      case 'kx':
+        return KxMsg.from(m);
       default:
         return UnknownMsg(m);
     }
@@ -271,6 +273,14 @@ class ErrMsg extends D2C {
   int get code => (raw['code'] as num).toInt();
   String? get msg => _s(raw['msg']);
   String? get ref => _s(raw['ref']);
+}
+
+/// Answer to a hello that asked for an encrypted session: `d` accepts it, no `d` refuses it (PROTOCOL.md 4.16).
+class KxMsg extends D2C {
+  const KxMsg(super.raw);
+  static D2C from(Json m) => m['m'] is String ? KxMsg(m) : UnknownMsg(m);
+  String get m => raw['m'] as String;
+  String? get d => _s(raw['d']);
 }
 
 /// Typed view of a `sys info` reply.

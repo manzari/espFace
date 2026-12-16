@@ -5,7 +5,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'transport.dart';
 
-/// WebSocket transport: `ws://<host>[:port]/ws`. Text frames are protocol messages, binary frames OTA data.
+/// WebSocket transport: `ws://<host>[:port]/ws`. Text frames are protocol messages, binary frames OTA data or sealed records.
 class WsTransport implements Transport {
   WsTransport(this.url, {this.connectTimeout = const Duration(seconds: 8)});
 
@@ -28,7 +28,7 @@ class WsTransport implements Transport {
   final Duration connectTimeout;
   WebSocketChannel? _ch;
   StreamSubscription? _sub;
-  final _messages = StreamController<String>.broadcast();
+  final _inbound = StreamController<Inbound>.broadcast();
   final _events = StreamController<TransportEvent>.broadcast();
   bool _open = false;
   bool _closedEmitted = false;
@@ -40,7 +40,7 @@ class WsTransport implements Transport {
   @override
   bool get isOpen => _open;
   @override
-  Stream<String> get messages => _messages.stream;
+  Stream<Inbound> get inbound => _inbound.stream;
   @override
   Stream<TransportEvent> get events => _events.stream;
 
@@ -54,7 +54,11 @@ class WsTransport implements Transport {
       _open = true;
       _sub = ch.stream.listen(
         (data) {
-          if (data is String) _messages.add(data);
+          if (data is String) {
+            _inbound.add(Inbound.text(data));
+          } else if (data is List<int>) {
+            _inbound.add(Inbound(InboundKind.record, Uint8List.fromList(data)));
+          }
         },
         onError: (Object e) => _closed(e),
         onDone: () => _closed(ch.closeReason),
@@ -88,6 +92,9 @@ class WsTransport implements Transport {
   }
 
   @override
+  bool sendRecord(Uint8List record) => sendBinary(record);
+
+  @override
   Future<void> close() async {
     _open = false;
     await _sub?.cancel();
@@ -97,7 +104,7 @@ class WsTransport implements Transport {
     } catch (_) {}
     _ch = null;
     _closed('closed by client');
-    await _messages.close();
+    await _inbound.close();
     await _events.close();
   }
 }

@@ -1,16 +1,19 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 import '../../features/render/ui_store.dart';
 import '../proto/codec.dart';
+import '../proto/enc.dart';
 import '../proto/hmac.dart';
 import '../proto/messages.dart';
 import '../transport/transport.dart';
 import 'token_store.dart';
 
-enum ConnState { connecting, pin, locked, ready, offline, stopped }
+/// [downgrade]: a device that encrypted before answered in plaintext; reconnecting is stopped until the user agrees.
+enum ConnState { connecting, pin, locked, ready, offline, stopped, downgrade }
 
 const backoffBase = Duration(milliseconds: 500);
 const backoffCap = Duration(seconds: 30);
@@ -74,6 +77,11 @@ class Session extends ChangeNotifier implements UiActions {
   String? _lastPin;
   bool _pinRetried = false;
   String? _sentToken;
+  Handshake? _hs;
+  Channel? _chan;
+  List<Inbound>? _held;
+  String? _encMarked;
+  final Set<String> _downgradeIds = {};
   bool _tokenRetried = false;
   bool _stopped = true;
   bool _background = false;
@@ -81,13 +89,16 @@ class Session extends ChangeNotifier implements UiActions {
   int _attempt = 0;
   Timer? _retry;
   Timer? _lockTimer;
-  StreamSubscription? _msgSub;
+  StreamSubscription? _inSub;
   StreamSubscription? _evSub;
   int _gen = 0;
 
   String get label => transport?.label ?? '';
   bool get isOpen => transport?.isOpen ?? false;
   bool get supportsBinary => transport?.supportsBinary ?? false;
+
+  /// True while the session runs inside the encrypted channel (PROTOCOL.md 8).
+  bool get encrypted => _chan != null;
   bool get inBackground => _background;
 
   void _setState(ConnState s, {int? left}) {
@@ -134,9 +145,13 @@ class Session extends ChangeNotifier implements UiActions {
     final t = transport;
     transport = null;
     _gen++;
-    await _msgSub?.cancel();
+    _chan = null;
+    _hs = null;
+    _held = null;
+    _encMarked = null;
+    await _inSub?.cancel();
     await _evSub?.cancel();
-    _msgSub = null;
+    _inSub = null;
     _evSub = null;
     if (t != null) await t.close();
   }
@@ -148,8 +163,8 @@ class Session extends ChangeNotifier implements UiActions {
     final gen = _gen;
     final t = transportFactory();
     transport = t;
-    _msgSub = t.messages.listen((m) {
-      if (gen == _gen) _onText(m);
+    _inSub = t.inbound.listen((u) {
+      if (gen == _gen) _onInbound(u);
     });
     _evSub = t.events.listen((e) {
       if (gen != _gen) return;
@@ -202,11 +217,20 @@ class Session extends ChangeNotifier implements UiActions {
     _attempt = 0;
     _tokenRetried = false;
     _nonce = null;
+    final gen = _gen;
     final id = deviceId ?? store.device?.id;
     final tok = id != null ? await tokens.get(id) : null;
-    if (transport?.isOpen != true) return;
-    _sentToken = tok;
-    send(C2d.hello(tok: tok, client: client));
+    final enc = tok != null && await tokens.encrypts(id!);
+    if (gen != _gen || transport?.isOpen != true) return;
+    _sendKxHello(tok, psk: enc);
+  }
+
+  /// Hello that asks for an encrypted session: `psk` keyed by the token (sent in no form), else `nn` with any legacy token.
+  void _sendKxHello(String? tok, {required bool psk}) {
+    final hs = Handshake.initiate(psk ? KxMethod.psk : KxMethod.nn, psk: psk ? pskOf(tok!) : null);
+    _hs = hs;
+    _sentToken = psk ? null : tok;
+    send(C2d.hello(tok: psk ? null : tok, client: client, kxMethod: hs.method.name, kxData: hexOf(hs.msg1)));
   }
 
   void _onClose() {
@@ -215,9 +239,135 @@ class Session extends ChangeNotifier implements UiActions {
     _schedule();
   }
 
+  // One ordered entry point: the switch to records happens synchronously on the kx answer, before the next unit.
+  void _onInbound(Inbound u) {
+    final held = _held;
+    if (held != null) {
+      held.add(u);
+      return;
+    }
+    final ch = _chan;
+    if (ch == null) {
+      if (u.kind != InboundKind.record) _onText(u.text);
+      return;
+    }
+    if (u.kind == InboundKind.text) return;
+    final r = ch.open(u.bytes);
+    if (r == null || r.oversize || r.binary) return;
+    _onText(utf8.decode(r.data!, allowMalformed: true));
+  }
+
   void _onText(String text) {
     final m = decode(text);
     if (m == null) return;
+    if (m is KxMsg) {
+      if (_chan == null && _hs != null) _onKx(m);
+      return;
+    }
+    if (_chan == null && _hs != null && m is HelloMsg) {
+      _held = [];
+      unawaited(_onPlainHello(m));
+      return;
+    }
+    _dispatch(m);
+  }
+
+  void _onKx(KxMsg m) {
+    final hs = _hs!;
+    _hs = null;
+    if (m.d != null) {
+      SessionKeys? keys;
+      try {
+        keys = hs.finish(unhex(m.d!));
+      } on FormatException {
+        keys = null;
+      }
+      if (keys == null) {
+        lastError = 'key exchange failed';
+        unawaited(_failConnection());
+        return;
+      }
+      _chan = Channel(keys);
+      if (!_disposed) notifyListeners();
+    } else if (hs.method == KxMethod.psk) {
+      unawaited(_retryNn());
+    } else {
+      unawaited(_nnRefused());
+    }
+  }
+
+  Future<void> _failConnection() async {
+    final err = lastError;
+    await _teardown();
+    _onClose();
+    lastError = err;
+  }
+
+  Future<void> _retryNn() async {
+    final gen = _gen;
+    final id = deviceId ?? store.device?.id;
+    if (id != null) await tokens.remove(id);
+    if (gen != _gen || !isOpen) return;
+    _sendKxHello(null, psk: false);
+  }
+
+  Future<void> _nnRefused() async {
+    final gen = _gen;
+    final id = deviceId ?? store.device?.id;
+    if (id != null && await tokens.encrypts(id)) {
+      if (gen == _gen) await _downgrade({id});
+      return;
+    }
+    final tok = id != null ? await tokens.get(id) : null;
+    if (gen != _gen || !isOpen) return;
+    _sentToken = tok;
+    send(C2d.hello(tok: tok, client: client));
+  }
+
+  Future<void> _onPlainHello(HelloMsg m) async {
+    final gen = _gen;
+    final expected = deviceId ?? store.device?.id;
+    final ids = {?expected, m.id};
+    var known = false;
+    for (final id in ids) {
+      if (await tokens.encrypts(id)) known = true;
+    }
+    if (gen != _gen) return;
+    _hs = null;
+    if (known) {
+      _held = null;
+      await _downgrade(ids);
+      return;
+    }
+    final held = _held ?? const <Inbound>[];
+    _held = null;
+    _dispatch(m);
+    for (final u in held) {
+      if (gen == _gen) _onInbound(u);
+    }
+  }
+
+  Future<void> _downgrade(Set<String> ids) async {
+    _downgradeIds
+      ..clear()
+      ..addAll(ids);
+    _stopped = true;
+    _cancelRetry();
+    await _teardown();
+    _setState(ConnState.downgrade);
+  }
+
+  /// The user accepts a plaintext session with a device that encrypted before: forget its token and the record.
+  Future<void> allowPlaintext() async {
+    for (final id in {..._downgradeIds, ?deviceId}) {
+      await tokens.remove(id);
+      await tokens.setEncrypts(id, false);
+    }
+    _downgradeIds.clear();
+    reconnect();
+  }
+
+  void _dispatch(D2C m) {
     store.apply(m);
     if (m is HelloMsg) _onHello(m);
     if (m is AuthMsg) _onAuth(m);
@@ -227,6 +377,10 @@ class Session extends ChangeNotifier implements UiActions {
   Future<void> _onHello(HelloMsg m) async {
     deviceId = m.id;
     busy = false;
+    if (_chan != null && _encMarked != m.id) {
+      _encMarked = m.id;
+      unawaited(tokens.setEncrypts(m.id, true));
+    }
     if (m.ok) return _authenticated();
     if (m.lock != null && m.lock! > 0) return _locked(m.lock!);
     if (_sentToken != null) {
@@ -323,7 +477,7 @@ class Session extends ChangeNotifier implements UiActions {
       return;
     }
     _nonce = null;
-    send(C2d.auth(hmacPin(pin, nonce, id)));
+    send(C2d.auth(hmacPin(pin, nonce, id, _chan?.h ?? '')));
   }
 
   Future<void> forget() async {
@@ -331,8 +485,26 @@ class Session extends ChangeNotifier implements UiActions {
     if (id != null) await tokens.remove(id);
   }
 
-  bool send(Map<String, dynamic> msg) => transport?.send(encode(msg)) ?? false;
-  bool sendBinary(Uint8List data) => transport?.sendBinary(data) ?? false;
+  bool send(Map<String, dynamic> msg) {
+    final t = transport;
+    if (t == null) return false;
+    final ch = _chan;
+    if (ch == null) return t.send(encode(msg));
+    if (!t.isOpen) return false;
+    for (final r in ch.sealMessage(utf8.encode(encode(msg)))) {
+      t.sendRecord(r);
+    }
+    return true;
+  }
+
+  bool sendBinary(Uint8List data) {
+    final t = transport;
+    if (t == null || !t.supportsBinary) return false;
+    final ch = _chan;
+    if (ch == null) return t.sendBinary(data);
+    if (!t.isOpen || data.length > recordMaxBinary) return false;
+    return t.sendRecord(ch.seal(flagFirst | flagLast | flagBin, data));
+  }
 
   @override
   bool set(String id, dynamic v) {

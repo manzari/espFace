@@ -1,9 +1,15 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:espface/core/proto/enc.dart';
 import 'package:espface/core/proto/hmac.dart';
 import 'package:espface/core/session/session.dart';
 import 'package:espface/core/session/token_store.dart';
+import 'package:espface/core/transport/transport.dart';
 import 'package:espface/features/render/ui_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/enc_device.dart';
 import 'support/fake_transport.dart';
 import 'support/vectors.dart';
 
@@ -35,7 +41,9 @@ void main() {
   test('open device: hello ok -> ready, time sent', () async {
     s.start();
     await settle();
-    expect(t.last('hello'), {'t': 'hello', 'v': 1, 'client': 'app'});
+    expect(t.last('hello')!.keys, containsAll(['t', 'v', 'client', 'kx']));
+    expect(t.last('hello')!.containsKey('tok'), isFalse);
+    expect(s.encrypted, isFalse);
     t.receive(vectorMsg('device hello no auth'));
     await settle();
     expect(s.state, ConnState.ready);
@@ -194,5 +202,228 @@ void main() {
     await settle();
     expect(store.toasts.single.msg, 'bad value (set) [7]');
     expect(s.state, ConnState.ready);
+  });
+
+  group('encrypted channel', () {
+    const tok = '0123456789abcdef0123456789abcdef';
+    late DeviceEnd dev;
+    setUp(() => dev = DeviceEnd());
+
+    Future<void> accept({String? token}) async {
+      t.receive(dev.answer(Map<String, dynamic>.from(t.last('hello')!['kx'] as Map), token: token));
+      await settle();
+    }
+
+    Future<void> say(Map<String, dynamic> m) async {
+      for (final r in dev.seal(m)) {
+        t.receiveRecord(r);
+      }
+      await settle();
+    }
+
+    List<Map<String, dynamic>> got() => dev.open(t.records);
+
+    Map<String, dynamic> hello({bool ok = true, bool pin = false}) => {...vectorMsg(pin ? 'device hello pin required with nonce' : 'device hello no auth'), 'ok': ok};
+
+    test('nn pairing with a PIN: proof bound to the handshake hash, token and flag stored', () async {
+      s.start();
+      await settle();
+      final h1 = t.last('hello')!;
+      expect(h1['kx']['m'], 'nn');
+      expect(h1.containsKey('tok'), isFalse);
+      await accept();
+      expect(s.encrypted, isTrue);
+      await say(vectorMsg('device hello pin required with nonce'));
+      expect(s.state, ConnState.pin);
+      expect(await tokens.encrypts('a1b2c3'), isTrue);
+      s.submitPin('1234');
+      await settle();
+      final auth = got().firstWhere((m) => m['t'] == 'auth');
+      expect(auth['mac'], hmacPin('1234', '00112233445566778899aabbccddeeff', 'a1b2c3', dev.h));
+      expect(auth['mac'], isNot(hmacPin('1234', '00112233445566778899aabbccddeeff', 'a1b2c3')));
+      expect(t.ofType('auth'), isEmpty, reason: 'nothing but the hello travels in plaintext');
+      await say(vectorMsg('device auth ok'));
+      expect(s.state, ConnState.ready);
+      expect(await tokens.get('a1b2c3'), tok);
+      expect(got().any((m) => m['t'] == 'time'), isTrue);
+      expect(t.ofType('time'), isEmpty);
+      s.set('pump', true);
+      expect(got().last, {'t': 'set', 'id': 'pump', 'v': true});
+    });
+
+    test('a wrong PIN asks for a new hello inside the channel, without kx', () async {
+      s.start();
+      await settle();
+      await accept();
+      await say(vectorMsg('device hello pin required with nonce'));
+      s.submitPin('0000');
+      await say(vectorMsg('device auth wrong with attempts left'));
+      expect(s.state, ConnState.pin);
+      final hellos = got().where((m) => m['t'] == 'hello').toList();
+      expect(hellos, hasLength(1));
+      expect(hellos.single.containsKey('kx'), isFalse);
+    });
+
+    test('psk reconnect: token stays out of the hello, no auth round', () async {
+      await tokens.put('a1b2c3', tok);
+      await tokens.setEncrypts('a1b2c3', true);
+      s.start();
+      await settle();
+      final h1 = t.last('hello')!;
+      expect(h1['kx']['m'], 'psk');
+      expect(h1.containsKey('tok'), isFalse);
+      await accept(token: tok);
+      await say(hello());
+      expect(s.state, ConnState.ready);
+      expect(got().map((m) => m['t']), ['time']);
+      expect(await tokens.get('a1b2c3'), tok);
+    });
+
+    test('psk refused: token dropped and a new nn hello goes out on the same connection', () async {
+      await tokens.put('a1b2c3', tok);
+      await tokens.setEncrypts('a1b2c3', true);
+      s.start();
+      await settle();
+      await accept(token: 'ffffffffffffffffffffffffffffffff');
+      expect(created, 1);
+      expect(await tokens.get('a1b2c3'), isNull);
+      expect(await tokens.encrypts('a1b2c3'), isTrue);
+      final hellos = t.ofType('hello');
+      expect(hellos, hasLength(2));
+      expect(hellos.last['kx']['m'], 'nn');
+      expect(hellos.last.containsKey('tok'), isFalse);
+      await accept();
+      await say(hello(ok: false, pin: true));
+      expect(s.state, ConnState.pin);
+    });
+
+    test('legacy token from a plaintext session goes along with nn', () async {
+      await tokens.put('a1b2c3', tok);
+      s.start();
+      await settle();
+      final h1 = t.last('hello')!;
+      expect(h1['kx']['m'], 'nn');
+      expect(h1['tok'], tok);
+      await accept();
+      await say(hello());
+      expect(s.state, ConnState.ready);
+      expect(await tokens.encrypts('a1b2c3'), isTrue);
+    });
+
+    test('the kx answer and the first record in one burst: records are read at once', () async {
+      s.start();
+      await settle();
+      final kx = dev.answer(Map<String, dynamic>.from(t.last('hello')!['kx'] as Map));
+      t.receiveUnit(Inbound.text(jsonEncode(kx)));
+      for (final r in dev.seal(hello())) {
+        t.receiveUnit(Inbound(InboundKind.raw, r));
+      }
+      await settle();
+      expect(s.state, ConnState.ready);
+      expect(s.encrypted, isTrue);
+    });
+
+    test('inside the channel plaintext is ignored, before it records are', () async {
+      s.start();
+      await settle();
+      t.receiveRecord(Uint8List(60));
+      await accept();
+      t.receive(vectorMsg('device hello no auth'));
+      await settle();
+      expect(s.state, ConnState.connecting);
+      await say(hello());
+      t.receive({'t': 'toast', 'lvl': 'info', 'msg': 'forged'});
+      await say({'t': 'toast', 'lvl': 'info', 'msg': 'real'});
+      expect(store.toasts.map((x) => x.msg), ['real']);
+    });
+
+    test('a failing handshake closes the connection and reconnects with backoff', () async {
+      s.start();
+      await settle();
+      final kx = Map<String, dynamic>.from(dev.answer(Map<String, dynamic>.from(t.last('hello')!['kx'] as Map)));
+      kx['d'] = '00' * 48;
+      t.receive(kx);
+      await settle();
+      expect(s.encrypted, isFalse);
+      expect(s.attempts, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await settle();
+      expect(created, 2);
+    });
+
+    test('device without encryption: plain hello, session continues in plaintext', () async {
+      s.start();
+      await settle();
+      t.receive(vectorMsg('device hello no auth'));
+      await settle();
+      expect(s.state, ConnState.ready);
+      expect(s.encrypted, isFalse);
+      expect(await tokens.encrypts('a1b2c3'), isFalse);
+      expect(t.last('time'), isNotNull);
+    });
+
+    test('nn refused by a device never seen encrypting: plain hello follows', () async {
+      s.start();
+      await settle();
+      t.receive({'t': 'kx', 'm': 'nn', 'ms': <String>[]});
+      await settle();
+      expect(t.ofType('hello'), hasLength(2));
+      expect(t.last('hello')!.containsKey('kx'), isFalse);
+    });
+
+    test('downgrade: a device that encrypted before answers in plaintext', () async {
+      await tokens.put('a1b2c3', tok);
+      await tokens.setEncrypts('a1b2c3', true);
+      s.start();
+      await settle();
+      t.receive(vectorMsg('device hello no auth'));
+      t.receive(vectorMsg('ui full showcase'));
+      await settle();
+      expect(s.state, ConnState.downgrade);
+      expect(t.closed, isTrue);
+      expect(store.widgets, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(created, 1, reason: 'no reconnect');
+      await s.allowPlaintext();
+      expect(await tokens.get('a1b2c3'), isNull);
+      expect(await tokens.encrypts('a1b2c3'), isFalse);
+      await settle();
+      expect(created, 2);
+      t.receive(vectorMsg('device hello no auth'));
+      await settle();
+      expect(s.state, ConnState.ready);
+    });
+
+    test('downgrade is detected through the id in the hello when the id was unknown', () async {
+      await tokens.setEncrypts('a1b2c3', true);
+      s.deviceId = null;
+      s.start();
+      await settle();
+      t.receive(vectorMsg('device hello no auth'));
+      await settle();
+      expect(s.state, ConnState.downgrade);
+    });
+
+    test('downgrade: an nn refusal from a device seen encrypting', () async {
+      await tokens.setEncrypts('a1b2c3', true);
+      s.start();
+      await settle();
+      t.receive({'t': 'kx', 'm': 'nn', 'ms': <String>[]});
+      await settle();
+      expect(s.state, ConnState.downgrade);
+    });
+
+    test('OTA data is sent as binary records through the channel', () async {
+      s.start();
+      await settle();
+      await accept();
+      await say(hello());
+      final before = t.records.length;
+      expect(s.sendBinary(Uint8List(4096)), isTrue);
+      expect(s.sendBinary(Uint8List(4097)), isFalse);
+      expect(t.binary, isEmpty);
+      expect(t.records.length, before + 1);
+      expect(t.records.last.length, 4096 + recordOverhead);
+    });
   });
 }

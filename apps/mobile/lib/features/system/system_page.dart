@@ -542,6 +542,7 @@ class ConnectionSection extends ConsumerWidget {
           KV([
             ('Transport', '${bundle.chooser.active.value?.label ?? '-'} · ${session.label}'),
             ('State', session.state.name),
+            ('Encrypted', session.encrypted ? 'yes' : 'no'),
             ('Binary frames', session.supportsBinary ? 'yes (OTA push)' : 'no (OTA by URL only)'),
             if (dev != null) ('Addresses', dev.addressSummary),
           ]),

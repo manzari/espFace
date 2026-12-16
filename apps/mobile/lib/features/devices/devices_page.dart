@@ -84,7 +84,10 @@ class _DeviceTile extends ConsumerWidget {
             ? null
             : PopupMenuButton<String>(
                 onSelected: (v) {
-                  if (v == 'remove') ref.read(devicesProvider.notifier).remove(device.key);
+                  if (v == 'remove') {
+                    ref.read(devicesProvider.notifier).remove(device.key);
+                    ref.read(tokenStoreProvider).setEncrypts(device.id ?? '', false);
+                  }
                   if (v == 'forget') ref.read(tokenStoreProvider).remove(device.id ?? '');
                 },
                 itemBuilder: (_) => const [

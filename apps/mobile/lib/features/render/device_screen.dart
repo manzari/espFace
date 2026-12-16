@@ -224,6 +224,7 @@ class _Banner extends StatelessWidget {
             ConnState.offline => ('Connection lost, reconnecting$when', cs.errorContainer),
             ConnState.connecting => ('Connecting to ${session.label}', cs.surfaceContainerHighest),
             ConnState.stopped => ('Disconnected', cs.surfaceContainerHighest),
+            ConnState.downgrade => ('This device used an encrypted connection before and now answers without one. Someone may be interfering, or its firmware was replaced by an older one.', cs.errorContainer),
             _ => (null, null),
           };
           if (text == null) return const SizedBox.shrink();
@@ -237,6 +238,7 @@ class _Banner extends StatelessWidget {
                   Expanded(child: Text(text, style: Theme.of(c).textTheme.bodySmall)),
                   if (denied && session.state == ConnState.offline) TextButton(onPressed: openAppSettings, child: const Text('Settings')),
                   if (!denied && session.state == ConnState.offline) TextButton(onPressed: session.reconnect, child: const Text('Retry now')),
+                  if (session.state == ConnState.downgrade) TextButton(onPressed: session.allowPlaintext, child: const Text('Connect without encryption')),
                 ]),
               ),
             ),

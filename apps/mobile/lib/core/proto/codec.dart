@@ -18,7 +18,13 @@ String encode(Map<String, dynamic> msg) => jsonEncode(msg);
 
 /// Client-to-device message builders (PROTOCOL.md 4).
 abstract final class C2d {
-  static Json hello({String? tok, String client = 'app'}) => {'t': 'hello', 'v': 1, 'client': client, 'tok': ?tok};
+  static Json hello({String? tok, String client = 'app', String? kxMethod, String? kxData}) => {
+    't': 'hello',
+    'v': 1,
+    'client': client,
+    'tok': ?tok,
+    if (kxMethod != null && kxData != null) 'kx': {'m': kxMethod, 'd': kxData},
+  };
   static Json auth(String mac) => {'t': 'auth', 'mac': mac};
   static Json time({DateTime? now}) {
     final d = now ?? DateTime.now();

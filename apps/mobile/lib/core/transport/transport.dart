@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 enum TransportState { connecting, open, closed }
@@ -15,6 +17,19 @@ enum TransportKind {
   static TransportKind? parse(String? s) => s == null ? null : values.where((k) => k.name == s).firstOrNull;
 }
 
+/// How a transport saw an inbound unit: a WebSocket text frame or a stream `{` line is [text]; a WebSocket
+/// binary frame or a stream `~` line is [record]; a BLE message cannot be told apart and is [raw].
+enum InboundKind { text, record, raw }
+
+/// One inbound unit, delivered in arrival order so the session can switch to records between two units.
+class Inbound {
+  const Inbound(this.kind, this.bytes);
+  Inbound.text(String text) : this(InboundKind.text, Uint8List.fromList(utf8.encode(text)));
+  final InboundKind kind;
+  final Uint8List bytes;
+  String get text => utf8.decode(bytes, allowMalformed: true);
+}
+
 /// One connection to a device: text messages in both directions, binary frames for OTA.
 /// WsTransport, BleTransport and StreamTransport (USB, Bluetooth Classic) implement the same
 /// contract so the session never knows the medium.
@@ -27,8 +42,8 @@ abstract class Transport {
 
   bool get isOpen;
 
-  /// Decoded text messages from the device, one per frame.
-  Stream<String> get messages;
+  /// Every unit from the device, one per frame, in order: plaintext messages and encrypted records alike.
+  Stream<Inbound> get inbound;
 
   /// Connection lifecycle; emits `closed` exactly once per connect, with the reason when known.
   Stream<TransportEvent> get events;
@@ -40,7 +55,15 @@ abstract class Transport {
 
   bool sendBinary(Uint8List data);
 
+  /// Sends one sealed record (PROTOCOL.md 8.3) in the medium's own framing.
+  bool sendRecord(Uint8List record);
+
   Future<void> close();
+}
+
+extension TransportMessages on Transport {
+  /// Plaintext view of [inbound]: text frames and raw units as strings, records skipped.
+  Stream<String> get messages => inbound.where((i) => i.kind != InboundKind.record).map((i) => i.text);
 }
 
 class TransportEvent {

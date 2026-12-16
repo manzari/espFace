@@ -11,7 +11,8 @@ class FakeTransport implements Transport {
   final bool autoOpen;
   final sent = <Map<String, dynamic>>[];
   final binary = <Uint8List>[];
-  final _messages = StreamController<String>.broadcast();
+  final records = <Uint8List>[];
+  final _inbound = StreamController<Inbound>.broadcast();
   final _events = StreamController<TransportEvent>.broadcast();
   bool _open = false;
   bool closed = false;
@@ -23,7 +24,7 @@ class FakeTransport implements Transport {
   @override
   bool get isOpen => _open;
   @override
-  Stream<String> get messages => _messages.stream;
+  Stream<Inbound> get inbound => _inbound.stream;
   @override
   Stream<TransportEvent> get events => _events.stream;
 
@@ -43,8 +44,17 @@ class FakeTransport implements Transport {
     _events.add(const TransportEvent(TransportState.closed));
   }
 
-  void receive(Map<String, dynamic> msg) => _messages.add(jsonEncode(msg));
-  void receiveRaw(String text) => _messages.add(text);
+  void receive(Map<String, dynamic> msg) => _inbound.add(Inbound.text(jsonEncode(msg)));
+  void receiveRaw(String text) => _inbound.add(Inbound.text(text));
+  void receiveRecord(List<int> rec) => _inbound.add(Inbound(InboundKind.record, Uint8List.fromList(rec)));
+  void receiveUnit(Inbound u) => _inbound.add(u);
+
+  @override
+  bool sendRecord(Uint8List record) {
+    if (!_open) return false;
+    records.add(record);
+    return true;
+  }
 
   @override
   bool send(String text) {
@@ -64,7 +74,7 @@ class FakeTransport implements Transport {
   Future<void> close() async {
     _open = false;
     closed = true;
-    await _messages.close();
+    await _inbound.close();
     await _events.close();
   }
 

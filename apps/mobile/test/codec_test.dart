@@ -20,6 +20,7 @@ const _typed = {
   'dlg': DlgMsg,
   'sys': SysMsg,
   'err': ErrMsg,
+  'kx': KxMsg,
 };
 
 void main() {

@@ -15,7 +15,7 @@ abstract class ByteLink {
 typedef ByteLinkOpener = Future<ByteLink> Function();
 
 /// Line-framed transport over a byte link (PROTOCOL.md 2 "Stream"): one newline-free JSON per `\n` line,
-/// no binary frames. Lines that are not a JSON object (boot output, log lines) are ignored.
+/// no binary frames; sealed records travel as `~` + base64 lines. Lines that are not a JSON object (boot output, log lines) are ignored.
 class StreamTransport implements Transport {
   StreamTransport({required this.label, required this.opener, int maxLine = 65536}) : _framer = LineFramer(cap: maxLine);
 
@@ -25,7 +25,7 @@ class StreamTransport implements Transport {
   final LineFramer _framer;
   ByteLink? _link;
   StreamSubscription? _sub;
-  final _messages = StreamController<String>.broadcast();
+  final _inbound = StreamController<Inbound>.broadcast();
   final _events = StreamController<TransportEvent>.broadcast();
   Future<void> _tx = Future.value();
   bool _isOpen = false;
@@ -36,7 +36,7 @@ class StreamTransport implements Transport {
   @override
   bool get isOpen => _isOpen;
   @override
-  Stream<String> get messages => _messages.stream;
+  Stream<Inbound> get inbound => _inbound.stream;
   @override
   Stream<TransportEvent> get events => _events.stream;
 
@@ -57,7 +57,16 @@ class StreamTransport implements Transport {
 
   void _onBytes(Uint8List data) {
     for (final ev in _framer.feed(data)) {
-      if (ev is LineText && ev.text.startsWith('{') && !_messages.isClosed) _messages.add(ev.text);
+      if (ev is! LineText || _inbound.isClosed) continue;
+      if (ev.text.startsWith('{')) {
+        _inbound.add(Inbound.text(ev.text));
+      } else if (ev.text.startsWith('~')) {
+        try {
+          _inbound.add(Inbound(InboundKind.record, base64.decode(ev.text.substring(1))));
+        } on FormatException {
+          continue;
+        }
+      }
     }
   }
 
@@ -69,7 +78,12 @@ class StreamTransport implements Transport {
   }
 
   @override
-  bool send(String text) {
+  bool send(String text) => _writeLine(text);
+
+  @override
+  bool sendRecord(Uint8List record) => _writeLine('~${base64.encode(record)}');
+
+  bool _writeLine(String text) {
     final link = _link;
     if (!_isOpen || link == null) return false;
     final bytes = Uint8List.fromList(utf8.encode('$text\n'));
@@ -92,7 +106,7 @@ class StreamTransport implements Transport {
     } catch (_) {}
     _link = null;
     _closed('closed by client');
-    await _messages.close();
+    await _inbound.close();
     await _events.close();
   }
 }

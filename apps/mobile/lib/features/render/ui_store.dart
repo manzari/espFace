@@ -137,6 +137,7 @@ class UiStore {
       case ErrMsg():
         addToast('err', '${m.msg ?? 'error'}${m.ref != null ? ' (${m.ref})' : ''} [${m.code}]');
       case AuthMsg():
+      case KxMsg():
       case UnknownMsg():
         break;
     }

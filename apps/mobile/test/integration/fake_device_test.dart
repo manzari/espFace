@@ -1,5 +1,6 @@
 // Smoke test against the reference fake device over a real WebSocket.
 // Gated: set ESPFACE_FAKE_WS=ws://host.docker.internal:18080/ws (docker) or ws://localhost:18080/ws.
+// Encryption cases: ESPFACE_FAKE_WS_NOENC (--pin=1234 --no-enc), ESPFACE_FAKE_WS_REQENC (--pin=1234 --require-enc).
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -21,15 +22,17 @@ Future<void> waitFor(bool Function() cond, {Duration timeout = const Duration(se
 }
 
 void main() {
-  final url = Platform.environment['ESPFACE_FAKE_WS'];
+  final env = Platform.environment;
+  final pin = env['ESPFACE_FAKE_PIN'] ?? '1234';
+  encryptionCases(env['ESPFACE_FAKE_WS_NOENC'], env['ESPFACE_FAKE_WS_REQENC'], pin);
+  final url = env['ESPFACE_FAKE_WS'];
   if (url == null || url.isEmpty) {
     test('fake device smoke test', () {}, skip: 'ESPFACE_FAKE_WS not set');
     return;
   }
-  final pin = Platform.environment['ESPFACE_FAKE_PIN'] ?? '1234';
   final tokens = MemoryTokenStore();
 
-  Session connect(UiStore store) => Session(transportFactory: () => WsTransport(Uri.parse(url)), tokens: tokens, store: store)..start();
+  Session connect(UiStore store, {String? id}) => Session(transportFactory: () => WsTransport(Uri.parse(url)), tokens: tokens, store: store, deviceId: id)..start();
 
   test('hello -> pin auth -> ui -> set switch -> upd echo -> sys info', () async {
     final store = UiStore();
@@ -40,6 +43,8 @@ void main() {
       await waitFor(() => s.state == ConnState.ready, what: 'auth');
     }
     expect(store.device!.id, isNotEmpty);
+    expect(s.encrypted, isTrue, reason: 'the fake device encrypts by default');
+    expect(await tokens.encrypts(store.device!.id), isTrue);
     await waitFor(() => store.widgets.isNotEmpty, what: 'ui');
     expect(store.widgets.keys, containsAll(['pump', 'target', 'tchart', 'term']));
     expect(store.widgets.values.map((w) => w.ty).toSet().length, greaterThanOrEqualTo(25));
@@ -67,6 +72,31 @@ void main() {
     await s.stop();
   });
 
+  test('reconnect with a known device id uses psk: no PIN, encrypted', () async {
+    final store = UiStore();
+    final s = connect(store, id: await _firstId(url, tokens));
+    await waitFor(() => s.state == ConnState.ready || s.state == ConnState.pin, what: 'hello');
+    expect(s.state, ConnState.ready);
+    expect(s.encrypted, isTrue);
+    await waitFor(() => store.widgets.isNotEmpty, what: 'ui');
+    await s.stop();
+  });
+
+  test('a token the device does not know: psk refused, nn, the PIN is asked again', () async {
+    final id = await _firstId(url, tokens);
+    final other = MemoryTokenStore();
+    await other.put(id, 'ffffffffffffffffffffffffffffffff');
+    await other.setEncrypts(id, true);
+    final store = UiStore();
+    final s = Session(transportFactory: () => WsTransport(Uri.parse(url)), tokens: other, store: store, deviceId: id)..start();
+    await waitFor(() => s.state == ConnState.pin, what: 'pin after psk refusal');
+    expect(await other.get(id), isNull);
+    s.submitPin(pin);
+    await waitFor(() => s.state == ConnState.ready, what: 'auth');
+    expect(s.encrypted, isTrue);
+    await s.stop();
+  });
+
   test('OTA push of a random image completes with ota.done ok', () async {
     final store = UiStore();
     final s = connect(store);
@@ -78,4 +108,74 @@ void main() {
     expect(store.ota!.ok, isTrue);
     await s.stop();
   });
+}
+
+Future<String> _firstId(String url, MemoryTokenStore tokens) async {
+  for (final k in tokens.tokens.keys) {
+    return k;
+  }
+  throw StateError('no token stored yet');
+}
+
+void encryptionCases(String? noenc, String? reqenc, String pin) {
+  Session open(String url, MemoryTokenStore tokens, UiStore store, {String? id}) =>
+      Session(transportFactory: () => WsTransport(Uri.parse(url)), tokens: tokens, store: store, deviceId: id, backoff: (_) => const Duration(milliseconds: 50))..start();
+
+  Future<void> pair(Session s) async {
+    await waitFor(() => s.state == ConnState.pin || s.state == ConnState.ready, what: 'hello');
+    if (s.state == ConnState.pin) {
+      s.submitPin(pin);
+      await waitFor(() => s.state == ConnState.ready, what: 'auth');
+    }
+  }
+
+  test('no-enc device: plaintext fallback, token reuse, no encryption flag', () async {
+    final tokens = MemoryTokenStore();
+    final store = UiStore();
+    final s = open(noenc!, tokens, store);
+    await pair(s);
+    expect(s.encrypted, isFalse);
+    final id = store.device!.id;
+    expect(await tokens.encrypts(id), isFalse);
+    await waitFor(() => store.widgets.isNotEmpty, what: 'ui');
+    await s.stop();
+    final s2 = open(noenc, tokens, UiStore(), id: id);
+    await waitFor(() => s2.state == ConnState.ready || s2.state == ConnState.pin, what: 'hello');
+    expect(s2.state, ConnState.ready);
+    expect(s2.encrypted, isFalse);
+    await s2.stop();
+  }, skip: (noenc ?? '').isEmpty ? 'ESPFACE_FAKE_WS_NOENC not set' : null);
+
+  test('no-enc device after it encrypted before: downgrade, then plaintext on request', () async {
+    final tokens = MemoryTokenStore();
+    final probe = open(noenc!, tokens, UiStore());
+    await pair(probe);
+    final id = probe.store.device!.id;
+    await probe.stop();
+    await tokens.setEncrypts(id, true);
+    final s = open(noenc, tokens, UiStore(), id: id);
+    await waitFor(() => s.state == ConnState.downgrade, what: 'downgrade');
+    expect(s.encrypted, isFalse);
+    await s.allowPlaintext();
+    expect(await tokens.encrypts(id), isFalse);
+    await pair(s);
+    expect(s.state, ConnState.ready);
+    await s.stop();
+  }, skip: (noenc ?? '').isEmpty ? 'ESPFACE_FAKE_WS_NOENC not set' : null);
+
+  test('require-enc device: pairs over the channel and reconnects with psk', () async {
+    final tokens = MemoryTokenStore();
+    final store = UiStore();
+    final s = open(reqenc!, tokens, store);
+    await pair(s);
+    expect(s.encrypted, isTrue);
+    final id = store.device!.id;
+    await waitFor(() => store.widgets.isNotEmpty, what: 'ui');
+    await s.stop();
+    final s2 = open(reqenc, tokens, UiStore(), id: id);
+    await waitFor(() => s2.state == ConnState.ready || s2.state == ConnState.pin, what: 'hello');
+    expect(s2.state, ConnState.ready);
+    expect(s2.encrypted, isTrue);
+    await s2.stop();
+  }, skip: (reqenc ?? '').isEmpty ? 'ESPFACE_FAKE_WS_REQENC not set' : null);
 }
