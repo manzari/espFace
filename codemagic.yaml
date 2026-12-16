@@ -1,7 +1,7 @@
 workflows:
   android-release:
     name: Android build and upload to internal test
-    instance_type: mac_mini_m2
+    instance_type: linux_x2
     max_build_duration: 60
     environment:
       flutter: 3.44.0
@@ -36,7 +36,7 @@ workflows:
 
   android-promote-closed:
     name: Android promote internal test to closed test
-    instance_type: mac_mini_m2
+    instance_type: linux_x2
     max_build_duration: 10
     environment: &promote_environment
       groups:
@@ -56,7 +56,7 @@ workflows:
 
   android-promote-open:
     name: Android promote closed test to open test
-    instance_type: mac_mini_m2
+    instance_type: linux_x2
     max_build_duration: 10
     environment: *promote_environment
     scripts:
@@ -71,7 +71,7 @@ workflows:
 
   android-promote-production:
     name: Android promote open test to production
-    instance_type: mac_mini_m2
+    instance_type: linux_x2
     max_build_duration: 10
     environment: *promote_environment
     scripts:
@@ -87,7 +87,7 @@ workflows:
   ios-release:
     name: iOS release
     instance_type: mac_mini_m2
-    max_build_duration: 60
+    max_build_duration: 30
     integrations:
       app_store_connect: codemagic
     environment:
@@ -96,6 +96,10 @@ workflows:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: dev.manzari.espFace
+    cache:
+      cache_paths:
+        - ~/.pub-cache
+        - ~/Library/Caches/CocoaPods
     scripts:
       - name: Get packages
         script: cd apps/mobile && flutter pub get
