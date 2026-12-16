@@ -33,15 +33,21 @@ Other URLs of that host:
 
 ## Settings and storage
 
-Theme settings (accent color, font scale, wide mode) and the session token per device id are stored in `localStorage`. The last host of the hosted page is remembered there too.
+Theme settings (accent color, font scale, wide mode), the session token per device id and the note that a device encrypts are stored in `localStorage`. The last host of the hosted page is remembered there too.
+
+## Encryption
+
+The renderer asks every device for the encrypted channel and uses it when the device has it. The system page shows "Connection: encrypted" or "not encrypted". When a device that encrypted before answers without encryption, the renderer stops and shows "Connection is not encrypted"; "Connect without encryption" forgets the pairing and continues in plaintext.
+
+The page itself still arrives over plain http, so the channel protects a browser session against listeners only, not against someone who can change what the browser loads. See [Security model](/guide/security).
 
 ## Plain http and the SHA-256 fallback
 
-Device pages are served over http, an insecure context where `crypto.subtle` does not exist. The renderer uses Web Crypto where available and falls back to a bundled pure-JS SHA-256 for the PIN HMAC.
+Device pages are served over http, an insecure context where `crypto.subtle` does not exist. The renderer uses Web Crypto where available and falls back to a bundled pure-JS SHA-256 for the PIN HMAC. The encrypted channel (X25519, ChaCha20-Poly1305) is bundled JavaScript for the same reason; it adds about 2 KB gzipped.
 
 ## Bundle budget
 
-`npm run build` prints the gzipped size of `app.js` plus `app.css` and fails above 80 KB. The current size is about 53 KB. Leaflet for the map widget is lazy-loaded from cdnjs and not counted. The flash page is served next to the bundle and not counted either.
+`npm run build` prints the gzipped size of `app.js` plus `app.css` and fails above 80 KB. The current size is about 61 KB. Leaflet for the map widget is lazy-loaded from cdnjs and not counted. The flash page is served next to the bundle and not counted either.
 
 ## Self-hosting with Coolify
 

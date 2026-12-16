@@ -37,6 +37,8 @@ Flags accept `--k=v` and `--k v`.
 | `--slow-ui` | Send `ui` as many small WebSocket fragments with delays |
 | `--max-clients N` | An extra client gets err 9 and is closed |
 | `--flaky-auth` | Answer the first correct auth with err 5 once; the client must hello again and retry |
+| `--no-enc` | No encrypted channel: `kx` in a hello is ignored, as on a device built before the channel existed |
+| `--require-enc` | Refuse a hello without a key exchange with err 11, like `face.requireEncryption()` |
 | `--huge-ui[=N]` | Demo UI plus N generated widgets (default 400) over extra pages and groups, about 100 KB. The schema caps `ui.w` at 500 |
 | `--help` | Print usage |
 

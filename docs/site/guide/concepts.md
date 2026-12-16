@@ -83,7 +83,7 @@ By default all transports serve `face.ui()`. `ui.pin("")` disables the PIN for t
 
 ## Transports and security
 
-WiFi WebSocket is on by default; BLE, serial and Bluetooth Classic are added with one call each and share the same session logic. See [Transports](/guide/transports). The protocol has no encryption and relies on a trusted network; the PIN is checked by challenge-response. See [Security model](/guide/security).
+WiFi WebSocket is on by default; BLE, serial and Bluetooth Classic are added with one call each and share the same session logic. See [Transports](/guide/transports). Clients that support it encrypt the session on every transport; the PIN is checked by challenge-response. See [Security model](/guide/security).
 
 ## Active page filtering
 

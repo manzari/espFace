@@ -27,7 +27,9 @@ Saved devices are grouped by the project name the sketch sets with `face.setProj
 
 ## Pairing
 
-If the device has a PIN, the app shows a PIN dialog on first connect and stores the session token in secure storage. Later connections resume without a prompt. A lockout dialog shows a live countdown. See [Security model](/guide/security).
+If the device has a PIN, the app shows a PIN dialog on first connect and stores the session token in secure storage. Later connections resume without a prompt. A lockout dialog shows a live countdown.
+
+The app encrypts the session on every transport when the device supports it; the system page shows "Encrypted: yes" or "no". It remembers that a device encrypts. If that device later answers without encryption, the app stops reconnecting and shows a banner that says so; "Connect without encryption" forgets the pairing and continues in plaintext. See [Security model](/guide/security).
 
 ## Transports
 

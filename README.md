@@ -65,7 +65,7 @@ Flash it, open the espFace app or `http://<device-ip>/` in a browser, enter the 
 - **30 widget types.** Gauges, charts, LEDs, switches, sliders, joysticks, colour and time pickers, tables, logs, camera streams and maps, arranged in pages, groups and rows.
 - **Native app and web renderer.** A Flutter app and a Preact renderer draw the same description. The device serves the renderer from its own flash (about 60 KB gzipped), so the browser UI works without internet.
 - **Four transports.** WiFi WebSocket, Bluetooth LE, USB or UART serial and Bluetooth Classic SPP share one session layer. Each one is a single call to add.
-- **PIN pairing without TLS.** An HMAC-SHA256 challenge-response keeps the PIN off the wire. Clients get a session token per device, and five wrong tries lock pairing out.
+- **PIN pairing and encryption without TLS.** An HMAC-SHA256 challenge-response keeps the PIN off the wire, and a Noise key exchange encrypts the session on every transport. Clients get a session token per device, and five wrong tries lock pairing out.
 - **System pages included.** WiFi provisioning with a captive portal, firmware updates over the air, NTP, ntfy notifications, device info, reboot and PIN change.
 - **No cloud, no account.** The phone talks straight to the device. No server in between, no sign-up, no analytics, no ads.
 - **Small.** The `Minimal` example adds about 117 KB of flash and 1.1 KB of static RAM on an ESP32, renderer included.

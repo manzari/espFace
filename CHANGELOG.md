@@ -14,6 +14,14 @@ the mobile app's store notes in `apps/mobile/`.
 - Optional common widget prop `ha` with `dc`, `sc`, `cat` and `hide`: a hint that tells an automation hub which
   device class, state class and entity category a widget maps to, or to create no entity for it. Drawing clients
   ignore it; it may also arrive in `prop`.
+- Encrypted channel as a v1 addition (PROTOCOL.md section 8). A client offers a key exchange in `hello` (`kx`), the
+  device answers with the new `kx` message, and every later message travels in sealed records on all transports:
+  a WebSocket binary frame, a BLE message, or a `~` line in base64 on a stream. Two methods: `nn`
+  (`Noise_NN_25519_ChaChaPoly_SHA256`) for pairing and devices without a PIN, with the PIN answer bound to the
+  handshake hash, and `psk` (`Noise_NNpsk0`) keyed with the session token for reconnects, so the token is no longer
+  sent. `err` 11 "encryption required". Devices and clients without the channel keep working with each other and
+  with the new ones. Test vectors for the primitives, both handshakes and the records are in
+  `protocol/enc/vectors.json`, generated and checked by `protocol/enc/gen.mjs`.
 
 ### Firmware
 - Fixed: BLE packets fit the ATT value limit (payload MTU-5 instead of MTU-3). A full packet was 2 bytes longer
@@ -24,13 +32,27 @@ the mobile app's store notes in `apps/mobile/`.
 - Fixed: `tools/ci-build.sh` keeps a fork platform (ESP32-C6 on pioarduino) in its own PlatformIO core directory.
   In a shared one the fork was picked for every board afterwards, which inflated the esp32dev builds until the
   BleOnly example no longer fitted, and broke the C6 toolchain install.
+- Encrypted channel on WebSocket, BLE and stream transports, OTA data included. Older clients keep working in
+  plaintext; `face.requireEncryption()` refuses them and switches the plain-http `POST /update` off.
+  `ClientInfo::encrypted` tells which kind a session is. About 7 KB of flash, and `-DESPFACE_NO_ENC` leaves it
+  out. The footprint budget of the Minimal example went from 122383 to 129750 bytes for it.
+
+### Web renderer
+- Encrypted channel, with X25519 and ChaCha20-Poly1305 in the bundle (about 2 KB gzipped) because device pages are
+  plain http, where Web Crypto is not available. The system page shows whether the connection is encrypted. A
+  device that encrypted before and now answers in plaintext gets a "Connection is not encrypted" dialog instead of
+  a session. The page itself still loads over http, so this protects a browser session against listeners only.
 
 ### Mobile app
 - Fixed: BLE packets fit the ATT value limit (payload MTU-5 instead of MTU-3); a full packet to the device was
   2 bytes too long.
+- Encrypted channel on WiFi, BLE, USB serial and Bluetooth Classic. The app remembers that a device encrypts and
+  asks before it talks to that device in plaintext again.
 
 ### Fake device
 - Some demo widgets carry `ha` hints, and `prop` passes `ha` through.
+- Reference implementation of the encrypted channel, on by default. `--no-enc` behaves like a device without it,
+  `--require-enc` refuses plaintext clients. `--drop-every` does not count the `kx` answer.
 
 ### Home Assistant
 - Entities for more widgets: `flags` (a switch per option), `color` (RGB light), `datetime` (datetime, date or
@@ -42,6 +64,8 @@ the mobile app's store notes in `apps/mobile/`.
 - The `ha` hint sets device class, state class and category of an entity, or hides it.
 - Firmware update entity for sketches that name a GitHub repository: latest release as the available version,
   install through `ota.url`. It is disabled by default and contacts GitHub only once enabled.
+- Encrypted channel, used whenever the device has it. The config entry records it, and a device that encrypted
+  before and now answers in plaintext is not connected to: a reauthentication explains it and asks first.
 
 ## [1.1.0] - 2026-12-02
 

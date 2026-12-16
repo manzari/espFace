@@ -1,6 +1,6 @@
 # Transports
 
-All transports carry the same JSON messages and share one session layer: PIN, tokens, `ESPFACE_MAX_CLIENTS`. A UI does not know which transport a client uses.
+All transports carry the same JSON messages and share one session layer: PIN, tokens, the encrypted channel, `ESPFACE_MAX_CLIENTS`. A UI does not know which transport a client uses.
 
 | Transport | Call | Build requirement | Binary OTA push |
 |---|---|---|---|

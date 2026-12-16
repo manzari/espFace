@@ -27,6 +27,10 @@ A wrong PIN shows the number of attempts left. After five wrong attempts the dev
 
 Tokens do not expire. A PIN change on the device (`sys pin.set`) or `sys revoke` deletes all tokens; Home Assistant then shows a reauthentication request for the entry. Enter the PIN again there. The integration does not retry with the old token in a loop.
 
+### Encryption
+
+If the device has the encrypted channel, Home Assistant uses it without any setting and records that in the config entry. From then on the token keys the channel and is not sent. If such a device later answers without encryption, Home Assistant does not connect and sends nothing. It shows a reauthentication request that says so, and only continues in plaintext after you confirm there. See [Security model](/guide/security).
+
 ## Entities
 
 Entities are created from the `ui` message and named after the widget label (`lbl`), or the widget id when there is no label. The unique id is `<device id>_<widget id>`, so renaming a label in the sketch keeps the entity and its history. Widgets that become several entities (`flags`, `chart`) use `<device id>_<widget id>-<option or series>`.
@@ -169,7 +173,7 @@ The diagnostics download of the config entry contains the UI model, the last val
 - **Firmware built with espFace 1.0.0 only delivers values of the first page.** From espFace 1.1.0 on, the device sends the values of every page when the client asks with `{"t":"page","all":true}`. Firmware built with 1.0.0 answers that request with `err` 6. The integration then keeps working with what arrives, and if the UI has more than one page it opens a repair issue asking for a firmware update. Entities for widgets on other pages stay unknown until then. The issue disappears after the device has been updated and reconnects. The version Home Assistant shows for the device is the sketch's own (`face.setVersion()`), which is the library version only when the sketch sets none.
 - **Secret text fields are not exposed.** The device sends the value of a `text` widget with `secret` in clear, and Home Assistant would store it in its history, so such widgets get no entity.
 - **Events are rate limited** to a burst of 10, then 1 per second per entity (see [Events](#events)). Log history and chart history are not imported.
-- **No transport encryption.** The protocol has none (see [Security model](/guide/security)). The PIN never travels in clear, but the session token and every value do. Keep devices and Home Assistant on a trusted network.
+- **Encryption depends on the firmware.** A device built with espFace 1.1.0 or older has no encrypted channel; the session token and every value then travel in clear, and such devices belong on a trusted network. The diagnostics download shows `encrypted` for the entry. See [Security model](/guide/security).
 
 ## Development
 

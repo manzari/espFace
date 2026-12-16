@@ -57,7 +57,7 @@ web/scripts/promo-shots.sh                                # promo/images/web-*.j
 
 Notes on testing:
 - Firmware native tests live in one file, `firmware/test/test_core/test_main.cpp`, and run as one Unity suite. A new test needs a `RUN_TEST` line in `main`. The suite writes every D→C message to `firmware/test_output/d2c.jsonl`. CI then checks that file against the schema with `cd protocol && node test/validate.mjs --d2c ../firmware/test_output/d2c.jsonl`.
-- Flutter integration tests skip unless their env var is set: `ESPFACE_FAKE_WS`, plus one var per knob in `ESPFACE_FAKE_WS_{DROP,SLOW,HUGE,BUSY,FLAKY}`. Plain `flutter test` stays offline.
+- Flutter integration tests skip unless their env var is set: `ESPFACE_FAKE_WS`, plus one var per knob in `ESPFACE_FAKE_WS_{DROP,SLOW,HUGE,BUSY,FLAKY,NOENC,REQENC}`. Plain `flutter test` stays offline.
 - Web Vitest reads `../protocol` (schema and vectors). The web hardening test starts `tools/fake-device` in-process, which is why `ws` is aliased in `vite.config.ts`.
 - BLE, USB, and SPP radios have no CI coverage. Their transports are tested against fakes.
 
@@ -100,11 +100,13 @@ Firmware constraints:
 - Structure: web `session.ts`/`store.ts`/`transport/ws.ts` correspond to mobile `core/session`, `features/render/ui_store.dart`, and `core/transport/`. Both use a hello → auth → time state machine, the same jittered backoff (500 ms × 2ⁿ, ±25 %, capped at 30 s), and the same buffer bounds.
 - Mobile transport mirrors firmware: `ble_framer.dart` mirrors firmware `BleFramer.h`, and `line_framer.dart` mirrors `LineFramer.h`. Keep each pair behaviourally identical.
 - Home Assistant: `custom_components/espface/client/session.py` follows web `session.ts` (same state machine and backoff). Nothing under `client/` imports `homeassistant`; a test enforces it. It sends `client:"hub"` and `{"t":"page","all":true}`. It never answers a `dlg` on its own; only the `espface.answer_dialog` action does. Log history replayed on connect must not fire events. The update entity is disabled by default and contacts GitHub only once enabled. The widget prop `ha` (PROTOCOL.md §5.1) is the sketch's hint for the entity mapping; drawing clients ignore it.
+- Encrypted channel (PROTOCOL.md §8): web `proto/enc.ts`, mobile `core/proto/enc.dart` and Home Assistant `client/enc.py` implement the same handshake and record rules and are tested against `protocol/enc/vectors.json`; firmware has them in `util/Crypto` and `proto/Enc`. All three clients choose the method the same way (token and a remembered "this device encrypts" flag → `psk`, else `nn`) and stop instead of falling back when a device that encrypted before answers in plaintext. Keep them identical.
 - Icons: `web/src/icons.json` is the shared icon subset. `npm run icons` regenerates `src/icons-paths.ts`, and `web/test/icons.test.ts` checks that mobile `lib/features/render/icons.dart` maps exactly the same names.
 
 **Generated, committed files** (regenerate them; do not hand-edit):
 - `firmware/src/web/embed.h`: run `tools/embed-web.py` after a web build. Always compiled in; CI fails when it does not match the web build.
 - `web/src/icons-paths.ts`
+- `protocol/enc/vectors.json`: run `node protocol/enc/gen.mjs`. It uses the fake device's `src/enc.mjs`, the reference implementation of the encrypted channel; `npm test` in `protocol/` fails when the file is stale.
 - `docs/site/public/widgets/*`: run `web/scripts/widget-shots.sh`.
 - Mobile store screenshots and icons: `apps/mobile/scripts/{screenshots,icons}.sh`.
 - `promo/images/{phone,web}-*.jpg`: run the two `promo-shots.sh` scripts. `test/screenshots_test.dart` serves both the store set and the promo set.

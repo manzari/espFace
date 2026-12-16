@@ -105,7 +105,7 @@ That page is https while the device speaks plain `ws://`, which some browsers bl
 
 ## Pairing
 
-With a PIN set, the first connection shows a PIN dialog. The client proves it knows the PIN with an HMAC-SHA256 over a fresh nonce; the PIN itself never crosses the network. On success the device issues a 32-character session token, the client stores it per device id, and later connections resume without a PIN. Tokens do not expire. They are removed by changing the PIN or by "revoke all" on the system page. Details are in [Security model](/guide/security).
+With a PIN set, the first connection shows a PIN dialog. The client proves it knows the PIN with an HMAC-SHA256 over a fresh nonce; the PIN itself never crosses the network. On success the device issues a 32-character session token, the client stores it per device id, and later connections resume without a PIN. Tokens do not expire. They are removed by changing the PIN or by "revoke all" on the system page. The session is encrypted from the first message on. Details are in [Security model](/guide/security).
 
 ## Next steps
 
