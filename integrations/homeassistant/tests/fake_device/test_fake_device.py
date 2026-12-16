@@ -17,6 +17,8 @@ DROP = os.environ.get("ESPFACE_FAKE_WS_DROP")  # --pin=1234 --drop-every 8
 BUSY = os.environ.get("ESPFACE_FAKE_WS_BUSY")  # --max-clients 1
 FLAKY = os.environ.get("ESPFACE_FAKE_WS_FLAKY")  # --pin=1234 --flaky-auth
 LEGACY = os.environ.get("ESPFACE_FAKE_WS_LEGACY")  # --no-page-all
+NOENC = os.environ.get("ESPFACE_FAKE_WS_NOENC")  # --pin=1234 --no-enc
+REQENC = os.environ.get("ESPFACE_FAKE_WS_REQENC")  # --pin=1234 --require-enc
 
 
 def needs(url: str | None, var: str) -> pytest.MarkDecorator:
@@ -225,3 +227,72 @@ async def test_no_page_all_fallback(http: aiohttp.ClientSession, clients: list[E
     await asyncio.sleep(0.5)
     assert all(client.model.page_of(w) == first for w in client.model.values if w in client.model.widgets)
     assert "name" not in client.model.values
+
+
+@needs(FAKE, "ESPFACE_FAKE_WS")
+async def test_default_fake_encrypts_and_resumes_with_psk(http: aiohttp.ClientSession, clients: list[EspFaceClient]) -> None:
+    assert FAKE
+    first = await probe(WsTransport(http, FAKE), pin="1234")
+    assert first.status is AuthStatus.OK
+    assert first.encrypted
+    assert first.token
+    resumed = await probe(WsTransport(http, FAKE), token=first.token, encrypted=True)
+    assert resumed.status is AuthStatus.OK
+    assert resumed.encrypted
+    assert resumed.token == first.token
+    client = start(clients, http, FAKE, token=first.token, encrypted=True)
+    await until(lambda: client.connected and client.model.received_ui)
+    await client.set("target", 62.0)
+    await until(lambda: client.model.values.get("target") == 62)
+
+
+@needs(FAKE, "ESPFACE_FAKE_WS")
+async def test_unknown_token_with_psk_falls_back_to_pin(http: aiohttp.ClientSession) -> None:
+    assert FAKE
+    r = await probe(WsTransport(http, FAKE), token="f" * 32, encrypted=True)
+    assert r.status is AuthStatus.PIN_REQUIRED
+    assert r.token_rejected
+    assert r.encrypted
+
+
+@needs(NOENC, "ESPFACE_FAKE_WS_NOENC")
+async def test_device_without_encryption_runs_in_plaintext(http: aiohttp.ClientSession, clients: list[EspFaceClient]) -> None:
+    assert NOENC
+    r = await probe(WsTransport(http, NOENC), pin="1234")
+    assert r.status is AuthStatus.OK
+    assert not r.encrypted
+    client = start(clients, http, NOENC, token=r.token)
+    await until(lambda: client.connected and client.model.received_ui)
+    assert not client.encrypted
+
+
+@needs(NOENC, "ESPFACE_FAKE_WS_NOENC")
+async def test_known_encrypting_device_that_answers_in_plaintext_is_a_downgrade(
+    http: aiohttp.ClientSession, clients: list[EspFaceClient]
+) -> None:
+    assert NOENC
+    r = await probe(WsTransport(http, NOENC), token="a" * 32, encrypted=True)
+    assert r.status is AuthStatus.DOWNGRADE
+    failed: list[Any] = []
+
+    class Failed(ClientListener):
+        def on_auth_failed(self, result: Any) -> None:
+            failed.append(result)
+
+    client = start(clients, http, NOENC, token="a" * 32, encrypted=True, listener=Failed())
+    await until(lambda: failed)
+    assert failed[0].status is AuthStatus.DOWNGRADE
+    assert client.state is ClientState.AUTH_FAILED
+
+
+@needs(REQENC, "ESPFACE_FAKE_WS_REQENC")
+async def test_require_enc_device_accepts_the_channel_and_refuses_plaintext(http: aiohttp.ClientSession) -> None:
+    assert REQENC
+    r = await probe(WsTransport(http, REQENC), pin="1234")
+    assert r.status is AuthStatus.OK
+    assert r.encrypted
+    async with http.ws_connect(REQENC) as ws:
+        await ws.send_str('{"t":"hello","v":1,"client":"hub"}')
+        msg = await ws.receive_json(timeout=5)
+    assert msg["t"] == "err"
+    assert msg["code"] == 11

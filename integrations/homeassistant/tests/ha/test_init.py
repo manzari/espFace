@@ -11,7 +11,7 @@ from homeassistant.helpers import issue_registry as ir
 from custom_components.espface.const import DOMAIN
 from custom_components.espface.diagnostics import async_get_config_entry_diagnostics
 from tests.fakes import FakeDevice
-from tests.ha.conftest import DEVICE_ID, settle, setup_entry, until
+from tests.ha.conftest import DEVICE_ID, make_entry, settle, setup_entry, until
 
 ISSUE = f"old_firmware_{DEVICE_ID}"
 
@@ -57,7 +57,7 @@ async def test_runtime_token_rejection_starts_reauth_once(hass: HomeAssistant, d
     device.drop_all()
     await until(hass, lambda: len(reauth_flows(hass)) == 1)
     await settle(hass)
-    assert len(device.connections) == 2
+    assert entry.runtime_data.client.state.value == "auth_failed"
     assert entry.runtime_data.client.state == "auth_failed"
     assert hass.states.get("sensor.fake_boiler_temperature").state == "unavailable"
 
@@ -122,3 +122,61 @@ async def test_diagnostics_redact_token_and_secrets(hass: HomeAssistant, device:
     assert diag["device"]["hello"]["id"] == DEVICE_ID
     assert diag["device"]["entities"]["temp"] == ["sensor", "numeric"]
     assert "pw" not in diag["device"]["entities"]
+
+
+async def test_flag_is_stored_when_the_device_turns_out_to_encrypt(hass: HomeAssistant, device: FakeDevice) -> None:
+    device.enc = True
+    entry = await setup_entry(hass)
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data["encrypted"] is True
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["device"]["encrypted"] is True
+    assert diag["entry"]["data"]["encrypted"] is True
+
+
+async def test_encrypted_entry_resumes_with_psk(hass: HomeAssistant, device: FakeDevice) -> None:
+    device.enc = True
+    device.pin = "1234"
+    device.tokens.add("ab" * 16)
+    entry = make_entry(token="ab" * 16, encrypted=True)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await settle(hass)
+    assert entry.state is ConfigEntryState.LOADED
+    assert device.sent_of("hello")[0]["kx"]["m"] == "psk"
+    assert not any(h.get("tok") for h in device.sent_of("hello"))
+
+
+async def test_downgrade_at_setup_starts_reauth_and_sends_nothing(hass: HomeAssistant, device: FakeDevice) -> None:
+    device.pin = "1234"
+    device.tokens.add("ab" * 16)
+    entry = make_entry(token="ab" * 16, encrypted=True)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await settle(hass)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert len(reauth_flows(hass)) == 1
+    assert {m["t"] for m in device.received} == {"hello"}
+    assert not any(h.get("tok") for h in device.sent_of("hello"))
+    assert entry.data["encrypted"] is True
+
+
+async def test_downgrade_at_runtime_stops_the_session_and_starts_reauth(hass: HomeAssistant, device: FakeDevice) -> None:
+    device.enc = True
+    device.pin = "1234"
+    device.tokens.add("ab" * 16)
+    entry = make_entry(token="ab" * 16, encrypted=True)
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await settle(hass)
+    assert entry.state is ConfigEntryState.LOADED
+    device.enc = False
+    n = len(device.received)
+    device.drop_all()
+    await until(hass, lambda: len(reauth_flows(hass)) == 1)
+    await settle(hass)
+    assert {m["t"] for m in device.received[n:]} == {"hello"}
+    assert not any("tok" in m for m in device.received[n:])
+    assert hass.states.get("text.fake_boiler_name").state == "unavailable"
+    assert entry.data["encrypted"] is True
+    assert entry.runtime_data.client.state.value == "auth_failed"

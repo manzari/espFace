@@ -10,6 +10,7 @@ MANUFACTURER = "espFace"
 CONF_DEVICE_ID = "id"
 CONF_NAME = "name"
 CONF_TOKEN = "token"
+CONF_ENCRYPTED = "encrypted"
 CONF_PIN = "pin"
 
 DEFAULT_PORT = 80

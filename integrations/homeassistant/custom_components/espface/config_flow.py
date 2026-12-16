@@ -13,7 +13,7 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .client import AuthStatus, HandshakeResult, TransportClosed, probe
 from .client.codec import PROTOCOL_VERSION
-from .const import CONF_DEVICE_ID, CONF_NAME, CONF_PIN, CONF_TOKEN, DEFAULT_PORT, DOMAIN, FLOW_TIMEOUT
+from .const import CONF_DEVICE_ID, CONF_ENCRYPTED, CONF_NAME, CONF_PIN, CONF_TOKEN, DEFAULT_PORT, DOMAIN, FLOW_TIMEOUT
 from .device import create_transport
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ class EspFaceConfigFlow(ConfigFlow, domain=DOMAIN):
         self._port = DEFAULT_PORT
         self._name: str | None = None
         self._lock: int | None = None
+        self._encrypted = False
 
     # ---- discovery and manual entry ------------------------------------------
 
@@ -93,7 +94,26 @@ class EspFaceConfigFlow(ConfigFlow, domain=DOMAIN):
         self._host = entry_data[CONF_HOST]
         self._port = entry_data[CONF_PORT]
         self._name = entry_data.get(CONF_NAME)
+        self._encrypted = bool(entry_data.get(CONF_ENCRYPTED))
+        if self._encrypted:
+            result, _ = await self._probe(token=entry_data.get(CONF_TOKEN), encrypted=True)
+            if result is not None and result.status is AuthStatus.DOWNGRADE:
+                return await self.async_step_reauth_downgrade()
         return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_downgrade(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The device encrypted before and now answers in plaintext; continuing forgets that it ever encrypted."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._encrypted = False
+            result, error = await self._probe()
+            if result is None:
+                errors["base"] = error
+            elif result.status is AuthStatus.OK:
+                return await self._finish(result)
+            else:
+                return await self.async_step_reauth_confirm()
+        return self.async_show_form(step_id="reauth_downgrade", description_placeholders={"name": self._name or ""}, errors=errors)
 
     async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return await self._pin_step("reauth_confirm", user_input)
@@ -106,9 +126,11 @@ class EspFaceConfigFlow(ConfigFlow, domain=DOMAIN):
             placeholders["lock"] = str(self._lock)
             self._lock = None
         elif user_input is not None:
-            result, error = await self._probe(pin=user_input[CONF_PIN])
+            result, error = await self._probe(pin=user_input[CONF_PIN], encrypted=self._encrypted)
             if result is None:
                 errors["base"] = error
+            elif result.status is AuthStatus.DOWNGRADE:
+                return await self._after_probe(result)
             elif result.status is AuthStatus.OK:
                 return await self._finish(result)
             elif result.status is AuthStatus.LOCKED:
@@ -130,7 +152,10 @@ class EspFaceConfigFlow(ConfigFlow, domain=DOMAIN):
             self._host = user_input[CONF_HOST].strip()
             self._port = user_input[CONF_PORT]
             self._name = entry.data.get(CONF_NAME)
-            result, error = await self._probe(token=entry.data.get(CONF_TOKEN))
+            self._encrypted = bool(entry.data.get(CONF_ENCRYPTED))
+            result, error = await self._probe(token=entry.data.get(CONF_TOKEN), encrypted=self._encrypted)
+            if result is not None and result.status is AuthStatus.DOWNGRADE:
+                return await self._after_probe(result)
             if result is None or result.hello is None:
                 errors["base"] = error or "cannot_connect"
             else:
@@ -143,10 +168,12 @@ class EspFaceConfigFlow(ConfigFlow, domain=DOMAIN):
 
     # ---- helpers -------------------------------------------------------------------
 
-    async def _probe(self, token: str | None = None, pin: str | None = None) -> tuple[HandshakeResult | None, str]:
+    async def _probe(self, token: str | None = None, pin: str | None = None, encrypted: bool = False) -> tuple[HandshakeResult | None, str]:
         """Short-lived hello (and auth) against the device; returns the result or an error key."""
         try:
-            result = await probe(create_transport(self.hass, self._host, self._port), token=token, pin=pin, timeout=FLOW_TIMEOUT)
+            result = await probe(
+                create_transport(self.hass, self._host, self._port), token=token, pin=pin, encrypted=encrypted, timeout=FLOW_TIMEOUT
+            )
         except (TransportClosed, TimeoutError, OSError) as err:
             _LOGGER.debug("cannot reach %s:%s: %s", self._host, self._port, err)
             return None, "cannot_connect"
@@ -157,6 +184,10 @@ class EspFaceConfigFlow(ConfigFlow, domain=DOMAIN):
         return result, ""
 
     async def _after_probe(self, result: HandshakeResult) -> ConfigFlowResult:
+        if result.status is AuthStatus.DOWNGRADE:
+            if self.source == SOURCE_REAUTH:
+                return await self.async_step_reauth_downgrade()
+            return self.async_abort(reason="downgrade")
         if result.status is AuthStatus.OK:
             return await self._finish(result)
         if result.status is AuthStatus.LOCKED:
@@ -169,13 +200,24 @@ class EspFaceConfigFlow(ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(hello.get("id"))
             self._abort_if_unique_id_mismatch()
         if self.source == SOURCE_REAUTH:
-            return self.async_update_reload_and_abort(self._get_reauth_entry(), data_updates={CONF_TOKEN: result.token})
+            return self.async_update_reload_and_abort(
+                self._get_reauth_entry(), data_updates={CONF_TOKEN: result.token, CONF_ENCRYPTED: result.encrypted}
+            )
         if self.source == SOURCE_RECONFIGURE:
             entry = self._get_reconfigure_entry()
             token = result.token if result.token is not None or hello.get("auth") != "pin" else entry.data.get(CONF_TOKEN)
-            return self.async_update_reload_and_abort(entry, data_updates={CONF_HOST: self._host, CONF_PORT: self._port, CONF_TOKEN: token})
+            return self.async_update_reload_and_abort(
+                entry, data_updates={CONF_HOST: self._host, CONF_PORT: self._port, CONF_TOKEN: token, CONF_ENCRYPTED: result.encrypted}
+            )
         name = hello.get("name") or self._name or hello.get("id") or self._host
         return self.async_create_entry(
             title=name,
-            data={CONF_HOST: self._host, CONF_PORT: self._port, CONF_DEVICE_ID: hello.get("id"), CONF_NAME: name, CONF_TOKEN: result.token},
+            data={
+                CONF_HOST: self._host,
+                CONF_PORT: self._port,
+                CONF_DEVICE_ID: hello.get("id"),
+                CONF_NAME: name,
+                CONF_TOKEN: result.token,
+                CONF_ENCRYPTED: result.encrypted,
+            },
         )

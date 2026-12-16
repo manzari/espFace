@@ -9,7 +9,15 @@ from urllib.parse import urlsplit
 
 import pytest
 
-VARS = ["ESPFACE_FAKE_WS", "ESPFACE_FAKE_WS_DROP", "ESPFACE_FAKE_WS_BUSY", "ESPFACE_FAKE_WS_FLAKY", "ESPFACE_FAKE_WS_LEGACY"]
+VARS = [
+    "ESPFACE_FAKE_WS",
+    "ESPFACE_FAKE_WS_DROP",
+    "ESPFACE_FAKE_WS_BUSY",
+    "ESPFACE_FAKE_WS_FLAKY",
+    "ESPFACE_FAKE_WS_LEGACY",
+    "ESPFACE_FAKE_WS_NOENC",
+    "ESPFACE_FAKE_WS_REQENC",
+]
 
 
 def _wait_listening(url: str, deadline: float) -> None:

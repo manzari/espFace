@@ -8,7 +8,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
@@ -16,6 +16,8 @@ from . import codec
 from .auth import hmac_pin
 from .backoff import backoff_delay
 from .codec import is_number
+from .enc import Channel, Initiator, KeyGen, Keys, initiate, psk_of, random_key
+from .link import Link
 from .models import DeviceState, Dialog, OtaState, UiModel
 from .transport import Transport, TransportClosed
 
@@ -41,6 +43,7 @@ class AuthStatus(StrEnum):
     LOCKED = "locked"
     BUSY = "busy"
     UNSUPPORTED = "unsupported"
+    DOWNGRADE = "downgrade"
 
 
 @dataclass
@@ -51,6 +54,8 @@ class HandshakeResult:
     left: int | None = None
     lock: int | None = None
     token_rejected: bool = False
+    encrypted: bool = False
+    link: Link | None = field(default=None, repr=False)
 
 
 class ClientState(StrEnum):
@@ -74,76 +79,137 @@ def _int(value: Any) -> int | None:
 
 
 async def handshake(
-    transport: Transport, *, token: str | None = None, pin: str | None = None, timeout: float = HANDSHAKE_TIMEOUT
+    transport: Transport,
+    *,
+    token: str | None = None,
+    pin: str | None = None,
+    encrypted: bool = False,
+    timeout: float = HANDSHAKE_TIMEOUT,
+    new_key: KeyGen = random_key,
 ) -> HandshakeResult:
-    """hello, then auth when the device wants a PIN and one is given. Leaves the transport open."""
+    """hello with a key exchange, then auth when the device wants a PIN and one is given. Leaves the transport open.
+
+    `encrypted` is the record that this device encrypted before: it picks psk over nn and turns a plaintext answer into DOWNGRADE.
+    """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout
+    link = Link(transport)
     hello: dict[str, Any] | None = None
     offered = token
     rejected = False
     pin_sent = False
     retried = False
-    await transport.send(codec.encode(codec.hello(token)))
+    secure = False
+    kx: Initiator | None = None
+    method = "psk" if token and encrypted else "nn"
+
+    async def offer(m: str) -> None:
+        nonlocal kx, method
+        method = m
+        kx = initiate(m, psk_of(token) if m == "psk" and token else None, new_key())
+        await link.send(codec.hello(offered if m == "nn" else None, (m, kx.msg1.hex())))
+
+    def result(status: AuthStatus, **kw: Any) -> HandshakeResult:
+        return HandshakeResult(status, hello, encrypted=secure, link=link, token_rejected=rejected, **kw)
+
+    await offer(method)
     while True:
         remaining = deadline - loop.time()
         if remaining <= 0:
             raise TimeoutError("handshake timed out")
-        msg = codec.decode(await transport.recv(remaining))
+        msg = await link.recv(remaining)
         if msg is None:
             continue
         kind = msg["t"]
-        if kind == "hello":
+        if kind == "kx" and kx is not None and link.channel is None:
+            d = msg.get("d")
+            if isinstance(d, str):
+                keys = _finish_kx(kx, d)
+                if keys is None:
+                    raise TransportClosed("key exchange failed")
+                link.channel = Channel(keys.c2d, keys.d2c)
+                link.h = keys.h
+                kx = None
+            elif method == "psk":
+                rejected = rejected or bool(offered)
+                offered = None
+                await offer("nn")
+            elif encrypted:
+                return HandshakeResult(AuthStatus.DOWNGRADE)
+            else:
+                kx = None
+                await link.send(codec.hello(offered))
+        elif kind == "hello":
+            if link.channel is None and kx is not None:
+                if encrypted:
+                    return HandshakeResult(AuthStatus.DOWNGRADE)
+                kx = None
+            secure = link.channel is not None
             hello = msg
             version = _int(msg.get("v"))
             if version is not None and version > codec.PROTOCOL_VERSION:
-                return HandshakeResult(AuthStatus.UNSUPPORTED, hello)
+                return result(AuthStatus.UNSUPPORTED)
             if msg.get("ok") is True:
                 tok = offered if msg.get("auth") == "pin" else None
-                return HandshakeResult(AuthStatus.OK, hello, token=tok)
+                return result(AuthStatus.OK, token=tok)
             rejected = rejected or bool(offered)
             offered = None
             lock = _int(msg.get("lock"))
             if lock:
-                return HandshakeResult(AuthStatus.LOCKED, hello, lock=lock, token_rejected=rejected)
+                return result(AuthStatus.LOCKED, lock=lock)
             nonce = msg.get("nonce")
             if pin is None or not isinstance(nonce, str) or not isinstance(msg.get("id"), str):
-                return HandshakeResult(AuthStatus.PIN_REQUIRED, hello, token_rejected=rejected)
-            await transport.send(codec.encode(codec.auth(hmac_pin(pin, nonce, msg["id"]))))
+                return result(AuthStatus.PIN_REQUIRED)
+            await link.send(codec.auth(hmac_pin(pin, nonce, msg["id"], link.h)))
             pin_sent = True
         elif kind == "auth" and pin_sent:
             if msg.get("ok") is True:
                 tok = msg.get("tok")
-                return HandshakeResult(AuthStatus.OK, hello, token=tok if isinstance(tok, str) else None)
+                return result(AuthStatus.OK, token=tok if isinstance(tok, str) else None)
             lock = _int(msg.get("lock"))
             if lock:
-                return HandshakeResult(AuthStatus.LOCKED, hello, lock=lock, token_rejected=rejected)
-            return HandshakeResult(AuthStatus.BAD_PIN, hello, left=_int(msg.get("left")), token_rejected=rejected)
+                return result(AuthStatus.LOCKED, lock=lock)
+            return result(AuthStatus.BAD_PIN, left=_int(msg.get("left")))
         elif kind == "err":
             code, ref = msg.get("code"), msg.get("ref")
             if code == codec.ERR_BUSY:
-                return HandshakeResult(AuthStatus.BUSY, hello)
+                return result(AuthStatus.BUSY)
             if ref == "auth" and pin_sent:
                 # err 5 without an auth reply (flaky device): retry the same PIN once with a fresh nonce.
                 if code == codec.ERR_BAD_PIN and not retried:
                     retried = True
                     pin_sent = False
-                    await transport.send(codec.encode(codec.hello()))
+                    await link.send(codec.hello())
                     continue
                 if code == codec.ERR_LOCKED:
-                    return HandshakeResult(AuthStatus.LOCKED, hello, token_rejected=rejected)
-                return HandshakeResult(AuthStatus.BAD_PIN, hello, token_rejected=rejected)
+                    return result(AuthStatus.LOCKED)
+                return result(AuthStatus.BAD_PIN)
             if code == codec.ERR_UNAUTHORIZED and ref == "hello":
                 raise TransportClosed("device closed the unauthenticated session")
+            if code == codec.ERR_ENCRYPTION_REQUIRED:
+                raise TransportClosed("device requires encryption")
+
+
+def _finish_kx(kx: Initiator, d: str) -> Keys | None:
+    try:
+        return kx.finish(bytes.fromhex(d))
+    except ValueError:
+        return None
 
 
 async def probe(
-    transport: Transport, *, token: str | None = None, pin: str | None = None, timeout: float = HANDSHAKE_TIMEOUT
+    transport: Transport,
+    *,
+    token: str | None = None,
+    pin: str | None = None,
+    encrypted: bool = False,
+    timeout: float = HANDSHAKE_TIMEOUT,
+    new_key: KeyGen = random_key,
 ) -> HandshakeResult:
     """Short-lived connection for setup: connect, hello, auth if needed, close."""
     try:
         await transport.connect()
-        return await handshake(transport, token=token, pin=pin, timeout=timeout)
+        return await handshake(transport, token=token, pin=pin, encrypted=encrypted, timeout=timeout, new_key=new_key)
     finally:
         await transport.close()
 
@@ -173,7 +239,10 @@ class ClientListener:
         """Whether the device delivers values of every page (False: firmware 1.0.0)."""
 
     def on_auth_failed(self, result: HandshakeResult) -> None:
-        """The stored token was rejected; the loop has stopped."""
+        """The stored token was rejected, or the device downgraded to plaintext (result.status); the loop has stopped."""
+
+    def on_encrypted(self, encrypted: bool) -> None:
+        """The device turned out to encrypt (EspFaceClient.encrypted); remember it next to the token."""
 
     def on_points(self, chart_id: str, series_id: str) -> None:
         """A `pts` message brought a newer point for this series (UiModel.charts)."""
@@ -207,6 +276,7 @@ class EspFaceClient:
         transport_factory: Callable[[], Transport],
         *,
         token: str | None = None,
+        encrypted: bool = False,
         listener: ClientListener | None = None,
         clock: Callable[[], tuple[int, int]] = local_clock,
         backoff: Callable[[int], float] | None = None,
@@ -217,6 +287,7 @@ class EspFaceClient:
     ) -> None:
         self._factory = transport_factory
         self.token = token
+        self.encrypted = encrypted
         self.listener = listener or ClientListener()
         self._clock = clock
         self._backoff = backoff
@@ -233,6 +304,7 @@ class EspFaceClient:
         self.dialogs: dict[str, Dialog] = {}
         self.ota: OtaState | None = None
         self._transport: Transport | None = None
+        self._link: Link | None = None
         self._stopping = False
         self._run_task: asyncio.Task[None] | None = None
         self._session_tasks: set[asyncio.Task[Any]] = set()
@@ -284,10 +356,10 @@ class EspFaceClient:
             await transport.close()
 
     async def send(self, msg: dict[str, Any]) -> None:
-        transport = self._transport
-        if transport is None or self.state is not ClientState.READY:
+        link = self._link
+        if link is None or self.state is not ClientState.READY:
             raise NotConnected("device not connected")
-        await transport.send(codec.encode(msg))
+        await link.send(msg)
 
     async def set(self, widget_id: str, value: Any) -> None:
         await self.send(codec.set_value(widget_id, value))
@@ -348,15 +420,19 @@ class EspFaceClient:
         authed = False
         try:
             await transport.connect()
-            result = await handshake(transport, token=self.token, timeout=self._handshake_timeout)
+            result = await handshake(transport, token=self.token, encrypted=self.encrypted, timeout=self._handshake_timeout)
             self.last_auth = result
+            if result.encrypted and not self.encrypted:
+                self.encrypted = True
+                self._notify(self.listener.on_encrypted, True)
             if result.hello is not None:
                 self.device.apply_hello(result.hello)
                 self._notify(self.listener.on_hello, result.hello)
             if result.status is AuthStatus.OK:
                 authed = True
-                await self._traffic(transport)
-            elif result.status in (AuthStatus.PIN_REQUIRED, AuthStatus.LOCKED, AuthStatus.BAD_PIN):
+                assert result.link is not None
+                await self._traffic(result.link)
+            elif result.status in (AuthStatus.PIN_REQUIRED, AuthStatus.LOCKED, AuthStatus.BAD_PIN, AuthStatus.DOWNGRADE):
                 return False, result
             elif result.status is AuthStatus.UNSUPPORTED:
                 _LOGGER.warning(
@@ -373,24 +449,26 @@ class EspFaceClient:
         finally:
             self._end_session()
             self._transport = None
+            self._link = None
             await transport.close()
         return authed, None
 
-    async def _traffic(self, transport: Transport) -> None:
+    async def _traffic(self, link: Link) -> None:
         self.sessions += 1
         self.page_all = None
         self._begin_replay()
         self._set_state(ClientState.READY)
         unix, tz = self._clock()
-        await transport.send(codec.encode(codec.time_msg(unix, tz)))
-        await transport.send(codec.encode(codec.page_all()))
+        self._link = link
+        await link.send(codec.time_msg(unix, tz))
+        await link.send(codec.page_all())
         self._settle = asyncio.get_running_loop().call_later(self._page_all_settle, self._page_all_settled)
         if self.device.has_cap("info") and self._info_interval > 0:
-            task = asyncio.create_task(self._poll_info(transport), name="espface info poll")
+            task = asyncio.create_task(self._poll_info(link), name="espface info poll")
             self._session_tasks.add(task)
             task.add_done_callback(self._session_tasks.discard)
         while True:
-            msg = codec.decode(await transport.recv(self._idle_timeout))
+            msg = await link.recv(self._idle_timeout)
             if msg is not None:
                 self._dispatch(msg)
 
@@ -405,10 +483,10 @@ class EspFaceClient:
         if self.ota is not None and not self.ota.done:
             self._set_ota(OtaState(pct=self.ota.pct, done=True, ok=False, msg="connection lost"))
 
-    async def _poll_info(self, transport: Transport) -> None:
+    async def _poll_info(self, link: Link) -> None:
         with contextlib.suppress(TransportClosed, codec.MessageTooLarge):
             while True:
-                await transport.send(codec.encode(codec.sys("info")))
+                await link.send(codec.sys("info"))
                 await asyncio.sleep(self._info_interval)
 
     def _page_all_settled(self) -> None:

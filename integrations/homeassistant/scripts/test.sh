@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 IMAGE=espface-ha-test
 NET=espface-ha
-FAKES="fake drop busy flaky legacy"
+FAKES="fake drop busy flaky legacy noenc reqenc"
 GROUP=${1:-all}
 [ $# -gt 0 ] && shift
 
@@ -30,10 +30,13 @@ fake() {
   start busy --no-sim --max-clients 1
   start flaky --no-sim --pin=1234 --flaky-auth
   start legacy --no-sim --no-page-all
+  start noenc --no-sim --pin=1234 --no-enc
+  start reqenc --no-sim --pin=1234 --require-enc
   set +e
   run --network $NET -e ESPFACE_FAKE_WS=ws://espface-ha-fake:8080/ws -e ESPFACE_FAKE_WS_DROP=ws://espface-ha-drop:8080/ws \
     -e ESPFACE_FAKE_WS_BUSY=ws://espface-ha-busy:8080/ws -e ESPFACE_FAKE_WS_FLAKY=ws://espface-ha-flaky:8080/ws \
-    -e ESPFACE_FAKE_WS_LEGACY=ws://espface-ha-legacy:8080/ws $IMAGE pytest -p no:homeassistant tests/fake_device "$@"
+    -e ESPFACE_FAKE_WS_LEGACY=ws://espface-ha-legacy:8080/ws \
+    -e ESPFACE_FAKE_WS_NOENC=ws://espface-ha-noenc:8080/ws -e ESPFACE_FAKE_WS_REQENC=ws://espface-ha-reqenc:8080/ws $IMAGE pytest -p no:homeassistant tests/fake_device "$@"
   rc=$?
   set -e
   cleanup

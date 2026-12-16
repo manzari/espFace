@@ -3,6 +3,8 @@
 from .auth import hmac_pin
 from .backoff import backoff_delay
 from .codec import MessageTooLarge, decode, encode, is_number
+from .enc import Channel, Initiator, Keys, initiate, psk_of
+from .link import Link
 from .media import decode_data_url, resolve_src
 from .models import DeviceClock, DeviceState, Dialog, OtaState, UiModel
 from .release import Release, compare_versions, pick_release, release_url, valid_repo
@@ -21,6 +23,7 @@ from .transport import Transport, TransportClosed, WsTransport, base_url, ws_url
 
 __all__ = [
     "AuthStatus",
+    "Channel",
     "ClientListener",
     "ClientState",
     "DeviceClock",
@@ -28,6 +31,9 @@ __all__ = [
     "Dialog",
     "EspFaceClient",
     "HandshakeResult",
+    "Initiator",
+    "Keys",
+    "Link",
     "MessageTooLarge",
     "NoDialog",
     "NotConnected",
@@ -45,9 +51,11 @@ __all__ = [
     "encode",
     "handshake",
     "hmac_pin",
+    "initiate",
     "is_number",
     "pick_release",
     "probe",
+    "psk_of",
     "release_url",
     "resolve_src",
     "valid_repo",

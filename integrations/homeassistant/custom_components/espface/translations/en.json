@@ -32,6 +32,10 @@
           "pin": "PIN"
         }
       },
+      "reauth_downgrade": {
+        "title": "{name} lost its encrypted connection",
+        "description": "This device used an encrypted connection before and now answers without one. Someone may be interfering, or its firmware was replaced by an older one. Home Assistant has not sent it anything. Only continue if you know why, and you are on a network you trust. Continuing forgets that the device encrypted and its stored token, and pairs again without encryption."
+      },
       "reconfigure": {
         "title": "Change the device address",
         "data": {
@@ -56,6 +60,7 @@
       "already_configured": "This device is already configured.",
       "unsupported_version": "The device speaks a newer protocol version than this integration supports.",
       "invalid_discovery": "The discovered service did not announce a device id.",
+      "downgrade": "This device used an encrypted connection before and now answers without one. Nothing was changed. Remove and add the device again if you replaced its firmware on purpose.",
       "unique_id_mismatch": "A different espFace device answered at this address.",
       "reauth_successful": "The device is paired again.",
       "reconfigure_successful": "The device address was updated."

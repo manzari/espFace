@@ -54,9 +54,9 @@ async def test_user_without_pin(hass: HomeAssistant, device: FakeDevice, no_setu
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Fake boiler"
-    assert result["data"] == {"host": HOST, "port": 80, "id": DEVICE_ID, "name": "Fake boiler", "token": None}
+    assert result["data"] == {"host": HOST, "port": 80, "id": DEVICE_ID, "name": "Fake boiler", "token": None, "encrypted": False}
     assert result["result"].unique_id == DEVICE_ID
-    assert device.received[0] == {"t": "hello", "v": 1, "client": "hub"}
+    assert {k: v for k, v in device.received[0].items() if k != "kx"} == {"t": "hello", "v": 1, "client": "hub"}
     assert all(c.closed for c in device.connections)
     assert no_setup.call_count == 1
 
@@ -289,3 +289,75 @@ async def test_reconfigure_cannot_connect(hass: HomeAssistant, device: FakeDevic
     result = await entry.start_reconfigure_flow(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"host": "10.1.1.1", "port": 80})
     assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_user_with_encrypted_device_stores_the_flag(hass: HomeAssistant, device: FakeDevice) -> None:
+    device.enc = True
+    device.pin = "1234"
+    result = await start_user(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
+    assert result["step_id"] == "pin"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pin": "1234"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["encrypted"] is True
+    assert result["data"]["token"] in device.tokens
+    assert not any(h.get("tok") for h in device.sent_of("hello"))
+
+
+async def test_reauth_of_an_encrypted_device_keeps_the_flag(hass: HomeAssistant, device: FakeDevice) -> None:
+    device.enc = True
+    device.pin = "1234"
+    entry = make_entry(token="dead" * 8, encrypted=True)
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_confirm"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pin": "1234"})
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["encrypted"] is True
+    assert entry.data["token"] in device.tokens
+
+
+async def test_reauth_downgrade_needs_an_explicit_step_and_clears_flag_and_token(hass: HomeAssistant, device: FakeDevice) -> None:
+    device.pin = "1234"
+    device.tokens.add("ab" * 16)
+    entry = make_entry(token="ab" * 16, encrypted=True)
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_downgrade"
+    assert [m["t"] for m in device.received] == ["hello"]
+    assert not any(h.get("tok") for h in device.sent_of("hello"))
+    assert entry.data["encrypted"] is True
+    assert entry.data["token"] == "ab" * 16
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["step_id"] == "reauth_confirm"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pin": "1234"})
+    assert result["reason"] == "reauth_successful"
+    assert entry.data["encrypted"] is False
+    assert entry.data["token"] in device.tokens
+    assert entry.data["token"] != "ab" * 16
+
+
+async def test_reauth_downgrade_pin_step_cannot_skip_the_warning(hass: HomeAssistant, device: FakeDevice) -> None:
+    device.enc = True
+    device.pin = "1234"
+    entry = make_entry(token="dead" * 8, encrypted=True)
+    entry.add_to_hass(hass)
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_confirm"
+    device.enc = False
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pin": "1234"})
+    assert result["step_id"] == "reauth_downgrade"
+    assert not device.sent_of("auth")
+    assert entry.data["encrypted"] is True
+
+
+async def test_reconfigure_aborts_on_downgrade(hass: HomeAssistant, device: FakeDevice) -> None:
+    device.pin = "1234"
+    entry = make_entry(token="ab" * 16, encrypted=True)
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"host": "10.1.1.1", "port": 80})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "downgrade"
+    assert entry.data["host"] == HOST
+    assert entry.data["encrypted"] is True

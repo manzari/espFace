@@ -22,6 +22,7 @@ from homeassistant.helpers.entity_platform import EntityPlatform
 from homeassistant.util import dt as dt_util
 
 from .client import (
+    AuthStatus,
     ClientListener,
     ClientState,
     Dialog,
@@ -37,7 +38,7 @@ from .client import (
     valid_repo,
     ws_url,
 )
-from .const import CONF_DEVICE_ID, CONF_TOKEN, DOMAIN, MANUFACTURER, SETUP_TIMEOUT
+from .const import CONF_DEVICE_ID, CONF_ENCRYPTED, CONF_TOKEN, DOMAIN, MANUFACTURER, SETUP_TIMEOUT
 from .entity import CONSOLE_KEY, DIALOG_KEY, FIRMWARE_KEY, SYS_KEY, SYSTEM_KEYS, SYSTEM_SPECS, TOAST_KEY, EntitySpec, widget_specs
 
 if TYPE_CHECKING:
@@ -92,6 +93,7 @@ class EspFaceDevice(ClientListener):
         self.client = EspFaceClient(
             lambda: create_transport(hass, self.host, self.port),
             token=entry.data.get(CONF_TOKEN),
+            encrypted=bool(entry.data.get(CONF_ENCRYPTED)),
             listener=self,
             clock=ha_clock,
         )
@@ -102,6 +104,7 @@ class EspFaceDevice(ClientListener):
         self._sync_lock = asyncio.Lock()
         self._first_ui = asyncio.Event()
         self._auth_failed = asyncio.Event()
+        self._downgraded = False
         self._running = False
         self._registry_info: tuple[Any, ...] | None = None
 
@@ -119,6 +122,8 @@ class EspFaceDevice(ClientListener):
             auth_failed.cancel()
         if auth_failed in done:
             await self.client.stop()
+            if self._downgraded:
+                raise ConfigEntryAuthFailed("the device answers in plaintext but encrypted before")
             raise ConfigEntryAuthFailed("the device rejected the stored token")
         if first_ui not in done:
             await self.client.stop()
@@ -330,10 +335,18 @@ class EspFaceDevice(ClientListener):
     def on_page_all(self, supported: bool) -> None:
         self._update_issue()
 
+    def on_encrypted(self, encrypted: bool) -> None:
+        if self.entry.data.get(CONF_ENCRYPTED) != encrypted:
+            self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, CONF_ENCRYPTED: encrypted})
+
     def on_auth_failed(self, result: HandshakeResult) -> None:
+        self._downgraded = result.status is AuthStatus.DOWNGRADE
         self._auth_failed.set()
         if self._running:
-            _LOGGER.warning("%s rejected the stored token, starting reauthentication", self.name)
+            if self._downgraded:
+                _LOGGER.warning("%s encrypted before and now answers in plaintext, not connecting", self.device_id)
+            else:
+                _LOGGER.warning("%s rejected the stored token, starting reauthentication", self.name)
             self.entry.async_start_reauth(self.hass)
 
     # ---- registries -----------------------------------------------------------
@@ -385,6 +398,7 @@ class EspFaceDevice(ClientListener):
             "state": self.client.state,
             "page_all": self.client.page_all,
             "sessions": self.client.sessions,
+            "encrypted": self.client.encrypted,
             "hello": self.client.device.hello,
             "info": self.client.device.info,
             "rev": self.client.model.rev,

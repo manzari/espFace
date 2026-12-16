@@ -1,4 +1,4 @@
-"""Transports: one JSON message per WebSocket text frame (PROTOCOL.md 2)."""
+"""Transports: a JSON message per WebSocket text frame, a record per binary frame (PROTOCOL.md 2, 8.3)."""
 
 from __future__ import annotations
 
@@ -25,8 +25,12 @@ class Transport(ABC):
         """Send one message; raises TransportClosed when the connection is gone."""
 
     @abstractmethod
-    async def recv(self, timeout: float | None) -> str:
-        """Next text message; raises TransportClosed, or TimeoutError after `timeout` s of silence."""
+    async def send_bytes(self, data: bytes) -> None:
+        """Send one binary frame (a record); raises TransportClosed when the connection is gone."""
+
+    @abstractmethod
+    async def recv(self, timeout: float | None) -> str | bytes:
+        """Next text or binary frame, in order; raises TransportClosed, or TimeoutError after `timeout` s of silence."""
 
     @abstractmethod
     async def close(self) -> None:
@@ -81,7 +85,16 @@ class WsTransport(Transport):
         except (aiohttp.ClientError, ConnectionError, RuntimeError) as err:
             raise TransportClosed(str(err)) from err
 
-    async def recv(self, timeout: float | None) -> str:
+    async def send_bytes(self, data: bytes) -> None:
+        ws = self._ws
+        if ws is None or ws.closed:
+            raise TransportClosed("not connected")
+        try:
+            await ws.send_bytes(data)
+        except (aiohttp.ClientError, ConnectionError, RuntimeError) as err:
+            raise TransportClosed(str(err)) from err
+
+    async def recv(self, timeout: float | None) -> str | bytes:
         ws = self._ws
         if ws is None:
             raise TransportClosed("not connected")
@@ -92,6 +105,8 @@ class WsTransport(Transport):
                 raise TransportClosed(str(err)) from err
             if msg.type is aiohttp.WSMsgType.TEXT:
                 return msg.data
+            if msg.type is aiohttp.WSMsgType.BINARY:
+                return bytes(msg.data)
             if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
                 raise TransportClosed(f"closed ({msg.type.name})")
 

@@ -9,7 +9,16 @@ from typing import Any
 
 import pytest
 
-from custom_components.espface.client import AuthStatus, ClientListener, ClientState, EspFaceClient, NotConnected, probe
+from custom_components.espface.client import (
+    AuthStatus,
+    ClientListener,
+    ClientState,
+    EspFaceClient,
+    NotConnected,
+    TransportClosed,
+    probe,
+)
+from tests.client.test_enc import HS, B
 from tests.fakes import FakeDevice
 
 
@@ -24,6 +33,7 @@ class Recorder(ClientListener):
         self.states: list[ClientState] = []
         self.page_all: list[bool] = []
         self.auth_failed: list[Any] = []
+        self.encrypted: list[bool] = []
         self.values: list[str] = []
         self.props: list[str] = []
         self.uis = 0
@@ -49,6 +59,9 @@ class Recorder(ClientListener):
 
     def on_auth_failed(self, result: Any) -> None:
         self.auth_failed.append(result)
+
+    def on_encrypted(self, encrypted: bool) -> None:
+        self.encrypted.append(encrypted)
 
 
 class Harness:
@@ -95,7 +108,7 @@ async def test_no_pin_session_sends_hello_time_and_page_all(make: Callable[..., 
     h = make(dev)
     await h.ready()
     assert dev.received[:3] == [
-        {"t": "hello", "v": 1, "client": "hub"},
+        {"t": "hello", "v": 1, "client": "hub", "kx": {"m": "nn", "d": dev.received[0]["kx"]["d"]}},
         {"t": "time", "unix": 1728700000, "tz": 120},
         {"t": "page", "all": True},
     ]
@@ -123,6 +136,7 @@ async def test_pin_probe_then_token_resume(make: Callable[..., Harness]) -> None
     h = make(dev, token=r.token)
     await h.ready()
     assert dev.received[-3]["tok"] == r.token
+    assert dev.received[-3]["kx"]["m"] == "nn"
 
 
 async def test_wrong_pin_reports_attempts_left() -> None:
@@ -335,3 +349,170 @@ async def test_no_info_poll_without_cap(make: Callable[..., Harness]) -> None:
     await h.ready()
     await asyncio.sleep(0.05)
     assert not dev.sent_of("sys")
+
+
+# ---- encrypted channel ----------------------------------------------------------------------
+
+
+def hellos(dev: FakeDevice) -> list[dict[str, Any]]:
+    return dev.sent_of("hello")
+
+
+async def test_nn_session_runs_inside_the_channel(make: Callable[..., Harness]) -> None:
+    dev = FakeDevice(enc=True)
+    h = make(dev)
+    await h.ready()
+    kx = hellos(dev)[0]["kx"]
+    assert kx["m"] == "nn"
+    assert len(kx["d"]) == 64
+    assert "tok" not in hellos(dev)[0]
+    assert dev.connections[0].chan is not None
+    assert h.client.encrypted
+    assert h.rec.encrypted == [True]
+    await h.client.set("target", 65)
+    await until(lambda: h.client.model.values.get("target") == 65)
+    assert {"t": "set", "id": "target", "v": 65} in dev.received
+
+
+async def test_flag_is_reported_once_and_kept_across_reconnects(make: Callable[..., Harness]) -> None:
+    dev = FakeDevice(enc=True)
+    h = make(dev)
+    await h.ready()
+    dev.drop_all()
+    await until(lambda: h.client.sessions == 2 and h.client.connected)
+    assert h.rec.encrypted == [True]
+    assert hellos(dev)[1]["kx"]["m"] == "nn"
+
+
+async def test_pin_proof_is_bound_and_token_resumes_with_psk() -> None:
+    dev = FakeDevice(pin="1234", enc=True)
+    first = await probe(dev.transport(), pin="1234")
+    assert first.status is AuthStatus.OK
+    assert first.encrypted
+    assert first.token in dev.tokens
+    again = await probe(dev.transport(), token=first.token, encrypted=True)
+    assert again.status is AuthStatus.OK
+    assert again.token == first.token
+    assert len(dev.sent_of("auth")) == 1
+    last = hellos(dev)[-1]
+    assert last["kx"]["m"] == "psk"
+    assert len(last["kx"]["d"]) == 96
+    assert "tok" not in last
+    assert not any(h.get("tok") for h in hellos(dev))
+
+
+async def test_psk_refused_drops_the_token_and_goes_on_with_nn() -> None:
+    dev = FakeDevice(pin="1234", enc=True)
+    r = await probe(dev.transport(), token="dead" * 8, encrypted=True)
+    assert r.status is AuthStatus.PIN_REQUIRED
+    assert r.token_rejected
+    assert r.encrypted
+    assert [h["kx"]["m"] for h in hellos(dev)] == ["psk", "nn"]
+    assert len(dev.connections) == 1
+    assert not any(h.get("tok") for h in hellos(dev))
+
+
+async def test_psk_refused_by_a_device_without_pin_continues(make: Callable[..., Harness]) -> None:
+    dev = FakeDevice(enc=True)
+    h = make(dev, token="dead" * 8, encrypted=True)
+    await h.ready()
+    assert h.client.last_auth is not None
+    assert h.client.last_auth.token_rejected
+
+
+async def test_legacy_token_travels_with_nn_and_sets_the_flag() -> None:
+    dev = FakeDevice(pin="1234", enc=True)
+    dev.tokens.add("ab" * 16)
+    r = await probe(dev.transport(), token="ab" * 16)
+    assert r.status is AuthStatus.OK
+    assert r.encrypted
+    assert r.token == "ab" * 16
+    assert hellos(dev)[0]["tok"] == "ab" * 16
+    assert hellos(dev)[0]["kx"]["m"] == "nn"
+    assert not dev.sent_of("auth")
+
+
+async def test_device_without_encryption_continues_in_plaintext(make: Callable[..., Harness]) -> None:
+    dev = FakeDevice()
+    h = make(dev)
+    await h.ready()
+    assert "kx" in hellos(dev)[0]
+    assert dev.connections[0].chan is None
+    assert not h.client.encrypted
+    assert h.rec.encrypted == []
+
+
+async def test_downgrade_is_reported_and_nothing_secret_is_sent(make: Callable[..., Harness]) -> None:
+    dev = FakeDevice(pin="1234")
+    h = make(dev, token="ab" * 16, encrypted=True)
+    assert h.task is not None
+    await asyncio.wait_for(h.task, 2)
+    assert h.client.state is ClientState.AUTH_FAILED
+    assert h.rec.auth_failed[0].status is AuthStatus.DOWNGRADE
+    assert h.client.encrypted
+    assert [m["t"] for m in dev.received] == ["hello"]
+    assert "tok" not in dev.received[0]
+    assert dev.received[0]["kx"]["m"] == "psk"
+    assert h.rec.uis == 0
+
+
+async def test_downgrade_without_token_uses_nn_and_stops() -> None:
+    dev = FakeDevice()
+    r = await probe(dev.transport(), encrypted=True)
+    assert r.status is AuthStatus.DOWNGRADE
+    assert r.hello is None
+    assert hellos(dev)[0]["kx"]["m"] == "nn"
+
+
+async def test_require_enc_device_accepts_the_channel() -> None:
+    dev = FakeDevice(require_enc=True)
+    r = await probe(dev.transport())
+    assert r.status is AuthStatus.OK
+    assert r.encrypted
+
+
+async def test_require_enc_device_without_the_channel_closes_the_probe() -> None:
+    dev = FakeDevice(require_enc=True)
+    dev.enc = False
+    with pytest.raises(TransportClosed):
+        await probe(dev.transport(), timeout=0.5)
+
+
+async def test_bad_key_exchange_closes_and_reconnects(make: Callable[..., Harness]) -> None:
+    dev = FakeDevice(enc=True)
+    dev._kx = lambda c, m: c.deliver({"t": "kx", "m": "nn", "d": "00" * 48})  # type: ignore[method-assign]
+    with pytest.raises(TransportClosed):
+        await probe(dev.transport())
+    h = make(dev)
+    await until(lambda: len(h.backoffs) >= 2)
+    assert not h.client.connected
+    assert not h.client.encrypted
+
+
+async def test_plaintext_frames_are_ignored_inside_the_channel(make: Callable[..., Harness]) -> None:
+    dev = FakeDevice(enc=True)
+    h = make(dev)
+    await h.ready()
+    conn = dev.connections[0]
+    conn.inbox.put_nowait('{"t":"upd","v":{"target":99}}')
+    dev.update(pump=True)
+    await until(lambda: h.client.model.values.get("pump") is True)
+    assert h.client.model.values["target"] == 60
+
+
+async def test_big_messages_cross_the_channel_in_chunks(make: Callable[..., Harness]) -> None:
+    widgets = [{"id": f"w{i}", "ty": "label", "lbl": "x" * 40} for i in range(60)]
+    widgets.append({"id": "name", "ty": "text", "lbl": "Name", "maxlen": 1500})
+    dev = FakeDevice(enc=True, widgets=widgets, values={})
+    h = make(dev)
+    await h.ready()
+    assert len(h.client.model.widgets) == 61
+    await h.client.set("name", "q" * 1500)
+    await until(lambda: h.client.model.values.get("name") == "q" * 1500)
+
+
+async def test_injected_ephemeral_key_gives_the_vector_message() -> None:
+    dev = FakeDevice(enc=True)
+    r = await probe(dev.transport(), new_key=lambda: B(HS["nn"]["e_c"]))
+    assert r.status is AuthStatus.OK
+    assert hellos(dev)[0]["kx"] == {"m": "nn", "d": HS["nn"]["msg1"]}

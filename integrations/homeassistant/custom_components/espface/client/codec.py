@@ -17,6 +17,7 @@ ERR_UNKNOWN_ID = 6
 ERR_BAD_VALUE = 7
 ERR_BUSY = 9
 ERR_OTA = 10
+ERR_ENCRYPTION_REQUIRED = 11
 
 
 class MessageTooLarge(ValueError):
@@ -42,10 +43,13 @@ def encode(msg: dict[str, Any]) -> str:
     return text
 
 
-def hello(tok: str | None = None) -> dict[str, Any]:
+def hello(tok: str | None = None, kx: tuple[str, str] | None = None) -> dict[str, Any]:
+    """C→D hello; `kx` is (method, first handshake message as hex) for the encrypted channel."""
     msg: dict[str, Any] = {"t": "hello", "v": PROTOCOL_VERSION, "client": CLIENT_KIND}
     if tok:
         msg["tok"] = tok
+    if kx is not None:
+        msg["kx"] = {"m": kx[0], "d": kx[1]}
     return msg
 
 
