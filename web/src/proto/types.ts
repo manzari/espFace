@@ -63,8 +63,9 @@ export interface PropMsg { t: "prop"; id: string; p: Partial<Widget> }
 export interface DlgMsg { t: "dlg"; id: string; kind?: "confirm" | "prompt"; title?: string; msg?: string; def?: string; timeout?: number; close?: true }
 export interface SysMsg { t: "sys"; cmd: string; ok?: boolean; msg?: string; [k: string]: unknown }
 export interface ErrMsg { t: "err"; code: number; msg: string; ref?: string }
+export interface KxMsg { t: "kx"; m: string; d?: string; ms?: string[] }
 
-export type D2C = HelloMsg | AuthMsg | UiMsg | UpdMsg | PtsMsg | ToastMsg | LogMsg | PropMsg | DlgMsg | SysMsg | ErrMsg;
+export type D2C = HelloMsg | AuthMsg | UiMsg | UpdMsg | PtsMsg | ToastMsg | LogMsg | PropMsg | DlgMsg | SysMsg | ErrMsg | KxMsg;
 
 export interface SysInfo { chip?: string; fw?: string; repo?: string; about?: string; rr?: string; heap?: number; heapmin?: number; up?: number; ip?: string; ssid?: string; rssi?: number; mac?: string; time?: number; clients?: number }
 export interface WifiStatus { st?: "connecting" | "connected" | "failed" | "ap"; ip?: string; ssid?: string; rssi?: number }

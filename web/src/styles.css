@@ -37,7 +37,7 @@ a { color: var(--accent); }
 .iconbtn:hover { background: var(--input); }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.ready { background: var(--ok); }
-.dot.offline, .dot.locked { background: var(--danger); }
+.dot.offline, .dot.locked, .dot.downgrade { background: var(--danger); }
 .dot.connecting, .dot.pin { background: var(--warn); }
 .tabs { display: flex; gap: 2px; overflow-x: auto; }
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

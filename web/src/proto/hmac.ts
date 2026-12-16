@@ -1,4 +1,5 @@
 // HMAC-SHA256(key = PIN utf-8, msg = nonceHex + deviceId) as lowercase hex (PROTOCOL.md 3.1).
+// In an encrypted session the caller appends the handshake hash to deviceId.
 // Web Crypto is used when available; device pages are plain http (insecure context), where crypto.subtle
 // is missing, so a small pure-JS SHA-256 is the fallback.
 const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");

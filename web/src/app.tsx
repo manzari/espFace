@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Icon } from "./icons";
 import { useSub, useTick } from "./hooks";
 import { Page } from "./layout";
-import { Dialogs, PinDialog, Toasts } from "./overlays";
+import { Dialogs, DowngradeDialog, PinDialog, Toasts } from "./overlays";
 import { connect, session, store } from "./state";
 import { rememberHost, resolveHost } from "./session";
 import { SysPages } from "./sys";
@@ -83,7 +83,7 @@ export function App() {
       {bottom && (
         <nav class="bottomnav">{pages.map((p) => <button key={p.id} class={p.id === current?.id ? "on" : ""} onClick={() => goto(p.id)}><Icon name={p.icon ?? "unknown"} size={22} />{p.lbl}</button>)}</nav>
       )}
-      <Toasts /><Dialogs /><PinDialog />
+      <Toasts /><Dialogs /><PinDialog /><DowngradeDialog />
     </div>
   );
 }

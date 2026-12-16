@@ -4,7 +4,8 @@ export type Listener = () => void;
 export interface LogLine { ts: number; msg: string; c?: string }
 export interface Dialog { id: string; kind: "confirm" | "prompt"; title?: string; msg: string; def?: string; timeout: number; at: number }
 export interface Toast { id: number; lvl: "info" | "warn" | "err"; msg: string; at: number }
-export type ConnState = "connecting" | "pin" | "locked" | "ready" | "offline";
+// downgrade: a device known to encrypt answered in plaintext; the session stopped (PROTOCOL.md 8.1).
+export type ConnState = "connecting" | "pin" | "locked" | "ready" | "offline" | "downgrade";
 
 export interface RowLayout { kind: "row"; id: string; items: string[] }
 export type LayoutItem = string | RowLayout;
@@ -38,6 +39,7 @@ export class Store {
   authLeft: number | undefined;
   lockUntil = 0;
   busy = false;
+  encrypted = false;
   sysInfo: SysInfo | null = null;
   wifi: WifiStatus | null = null;
   wifiScan: WifiAp[] | null = null;

@@ -9,6 +9,7 @@ const dev = {
   busy: process.env.E2E_DEVICE_BUSY ?? "localhost:8084",
   flaky: process.env.E2E_DEVICE_FLAKY ?? "localhost:8085",
   lock: process.env.E2E_DEVICE_LOCK ?? "localhost:8086",
+  noenc: process.env.E2E_DEVICE_NOENC ?? "localhost:8087",
 };
 
 async function pair(page: Page, host: string, pin = "1234") {
@@ -166,4 +167,41 @@ test("flaky-auth: one PIN entry is enough even when the device flakes on the fir
   await pair(page, dev.flaky);
   await expect(page.locator('.w[data-id="temp"]')).toBeVisible({ timeout: 15000 });
   await expect(page.locator("form[data-pin]")).toHaveCount(0);
+});
+
+async function connection(page: Page) {
+  await page.locator('button[aria-label="menu"]').click();
+  await page.locator(".menu button", { hasText: "System" }).click();
+  return page.locator("[data-enc]");
+}
+
+test("encrypted channel: a device with it reports an encrypted connection, also after a reconnect with the token", async ({ page }) => {
+  const frames: (string | Buffer)[] = [];
+  page.on("websocket", (ws) => { ws.on("framesent", (f) => frames.push(f.payload)); ws.on("framereceived", (f) => frames.push(f.payload)); });
+  await pair(page, dev.plain);
+  await expect(page.locator('.w[data-id="temp"]')).toBeVisible({ timeout: 15000 });
+  await page.reload();
+  await expect(page.locator('.w[data-id="temp"]')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator("form[data-pin]")).toHaveCount(0);
+  await expect(await connection(page)).toHaveAttribute("data-enc", "1");
+  const text = frames.filter((f): f is string => typeof f === "string");
+  expect(text.every((f) => /^\{"t":"(hello|kx)"/.test(f))).toBe(true);      // only the key exchange is readable
+  expect(text.join("")).not.toMatch(/"tok"|"nonce"|"mac"/);
+  expect(frames.length - text.length).toBeGreaterThan(4);
+});
+
+test("no-enc: a device without the channel works in plaintext; one that encrypted before needs a confirmation", async ({ page }) => {
+  await pair(page, dev.noenc);
+  await expect(page.locator('.w[data-id="temp"]')).toBeVisible({ timeout: 15000 });
+  await expect(await connection(page)).toHaveAttribute("data-enc", "0");
+  await page.evaluate((host) => localStorage.setItem(`espface.enc.${localStorage.getItem(`espface.id.${host}`)}`, "1"), dev.noenc);
+  await page.reload();
+  const dlg = page.locator("[data-downgrade]");
+  await expect(dlg).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('.w[data-id="temp"]')).toHaveCount(0);
+  await dlg.locator("button", { hasText: "Connect without encryption" }).click();
+  const form = page.locator("form[data-pin]");
+  await form.locator("input").fill("1234");
+  await form.locator("button[type=submit]").click();
+  await expect(page.locator('.w[data-id="temp"]')).toBeVisible({ timeout: 15000 });
 });

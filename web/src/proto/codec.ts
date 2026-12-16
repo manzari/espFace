@@ -11,7 +11,7 @@ export function decode(text: string): D2C | null {
 export function encode(msg: object): string { return JSON.stringify(msg); }
 
 export const c2d = {
-  hello: (tok?: string) => ({ t: "hello", v: 1, client: "web", ...(tok ? { tok } : {}) }),
+  hello: (tok?: string, kx?: { m: string; d: string }) => ({ t: "hello", v: 1, client: "web", ...(tok ? { tok } : {}), ...(kx ? { kx } : {}) }),
   auth: (mac: string) => ({ t: "auth", mac }),
   time: (unix = Math.floor(Date.now() / 1000), tz = -new Date().getTimezoneOffset()) => ({ t: "time", unix, tz }),
   set: (id: string, v: Value) => ({ t: "set", id, v }),

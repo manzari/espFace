@@ -52,7 +52,7 @@ function ReleaseCheck({ repo, fw }: { repo: string; fw?: string }) {
 }
 
 function Info() {
-  useSub(["sys:info", "device"]);
+  useSub(["sys:info", "device", "conn"]);
   useEffect(() => { session?.sys("info"); }, []);
   const d = store.device, i = store.sysInfo;
   if (!store.hasCap("info")) return <Section title="Device" icon="info"><NotAvailable what="Device info" /></Section>;
@@ -72,6 +72,7 @@ function Info() {
         <dt>Network</dt><dd>{i?.ssid ? `${i.ssid}${i.rssi !== undefined ? ` ${i.rssi} dBm` : ""}` : "-"}{i?.ip ? ` · ${i.ip}` : ""}</dd>
         <dt>MAC</dt><dd>{i?.mac ?? "-"}</dd>
         <dt>Clients</dt><dd>{i?.clients ?? "-"}</dd>
+        <dt>Connection</dt><dd data-enc={store.encrypted ? "1" : "0"}>{store.encrypted ? "encrypted" : "not encrypted"}</dd>
         <dt>Protocol</dt><dd>v{d?.v} · caps {d?.caps?.join(", ") || "none"}</dd>
       </dl>
       <button class="btn" onClick={() => session?.sys("info")}>Refresh</button>

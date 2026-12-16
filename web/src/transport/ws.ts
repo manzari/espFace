@@ -1,8 +1,10 @@
-// WebSocket with exponential-backoff reconnect. Text frames go up to onMessage; binary frames carry OTA data.
+// WebSocket with exponential-backoff reconnect. Text frames go up to onMessage; binary frames carry OTA data
+// to the device and, in an encrypted session, sealed records in both directions.
 export interface WsEvents {
   onOpen(): void;
   onClose(): void;
   onMessage(text: string): void;
+  onBinary?(data: Uint8Array): void;
 }
 
 export const BACKOFF_BASE_MS = 500;
@@ -34,9 +36,14 @@ export class WsClient {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     this.detach();
     const ws = new WebSocket(this.url);
+    ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onopen = () => { if (ws !== this.ws) return; this.attempt = 0; this.ev.onOpen(); };
-    ws.onmessage = (e) => { if (ws === this.ws && typeof e.data === "string") this.ev.onMessage(e.data); };
+    ws.onmessage = (e) => {
+      if (ws !== this.ws) return;
+      if (typeof e.data === "string") this.ev.onMessage(e.data);
+      else if (e.data instanceof ArrayBuffer) this.ev.onBinary?.(new Uint8Array(e.data));
+    };
     ws.onclose = () => { if (ws !== this.ws) return; this.ws = null; this.ev.onClose(); this.schedule(); };
     ws.onerror = () => { /* onclose follows */ };
   }
@@ -69,6 +76,9 @@ export class WsClient {
     this.timer = null;
     this.schedule();
   }
+
+  // Drops the socket and lets the normal backoff reconnect (a handshake that went wrong).
+  drop() { this.ws?.close(); }
 
   // Paused: no automatic reconnects (hidden tab); resume reconnects at once when the socket is gone.
   pause() { this.paused = true; if (this.timer) clearTimeout(this.timer); this.timer = null; }

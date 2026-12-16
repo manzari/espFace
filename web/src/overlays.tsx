@@ -47,6 +47,22 @@ export function Dialogs() {
   );
 }
 
+// A device that encrypted before answered in plaintext; the session stopped and waits for the user.
+export function DowngradeDialog() {
+  useSub("conn");
+  if (store.conn !== "downgrade") return null;
+  return (
+    <div class="modal-bg">
+      <div class="modal" data-downgrade>
+        <h3><Icon name="lock" /> Connection is not encrypted</h3>
+        <div class="err">This device used an encrypted connection before and now answers without one.</div>
+        <div class="hint">Someone may be interfering, or its firmware was replaced by an older one. Connecting anyway forgets the pairing, so the device asks for its PIN again.</div>
+        <div class="actions"><button class="btn" onClick={() => session?.allowPlaintext()}>Connect without encryption</button></div>
+      </div>
+    </div>
+  );
+}
+
 // Pairing: shown while the device wants a PIN or is locked out.
 export function PinDialog() {
   useSub(["conn", "device"]);
