@@ -21,7 +21,7 @@ Flags to simulate bad networks and device limits (`--k=v` and `--k v` both work)
 
 | Flag | Effect |
 |---|---|
-| `--drop-every N` | closes the socket (code 4000) after every N device→client messages; the next connection is served again |
+| `--drop-every N` | closes the socket (code 4000) after every N device→client messages, not counting `kx`; the next connection is served again |
 | `--latency ms` | delays every message by `ms` in both directions (round trip 2 × ms) |
 | `--slow-ui` | sends the `ui` message as many small WebSocket fragments (512 bytes, 20 ms apart); other messages queue behind it |
 | `--max-clients N` | the N+1th `hello` is answered with `err` 9 and closed (default 4) |

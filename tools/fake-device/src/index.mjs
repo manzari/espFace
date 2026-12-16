@@ -104,7 +104,7 @@ export class FakeDevice {
     const slow = msg.t === "ui" && this.slowUi;
     const recs = c.chan ? c.chan.sealMessage(Buffer.from(text, "utf8"), slow ? { chunk: this.fragmentSize } : {}) : null;
     if (!this.latency && !this.slowUi && !this.dropEvery) { if (recs) for (const r of recs) c.ws.send(r); else c.ws.send(text); return; }
-    c.queue.push({ text, recs, ui: msg.t === "ui" });
+    c.queue.push({ text, recs, ui: msg.t === "ui", kx: msg.t === "kx" });
     this.pump(c);
   }
 
@@ -117,7 +117,7 @@ export class FakeDevice {
     const done = () => { c.pumping = false; this.pump(c); };
     const run = () => {
       if (c.ws.readyState !== 1) { c.queue.length = 0; return done(); }
-      const drop = this.dropEvery && ++c.sent >= this.dropEvery;
+      const drop = this.dropEvery && !item.kx && ++c.sent >= this.dropEvery;   // kx is not counted: same drop point with and without the channel
       const after = () => { if (drop) { c.sent = 0; c.ws.close(4000, "drop-every"); } done(); };
       if (item.recs) return this.sendRecords(c, item.recs, item.ui && this.slowUi ? this.fragmentDelay : 0, after);
       if (item.ui && this.slowUi) return this.sendFragmented(c, item.text, after);
