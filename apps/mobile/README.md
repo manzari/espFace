@@ -22,7 +22,7 @@ docker build -f docker/fake-device.Dockerfile -t espface-fake . && docker run --
 ESPFACE_FAKE_WS=ws://host.docker.internal:18080/ws scripts/flutter.sh test test/integration/fake_device_test.dart
 ```
 
-The integration test is skipped unless `ESPFACE_FAKE_WS` is set, so plain `flutter test` stays offline. `test/integration/hardening_test.dart` is gated the same way per knob: `ESPFACE_FAKE_WS_DROP` (`--pin=1234 --drop-every 8`), `ESPFACE_FAKE_WS_SLOW` (`--slow-ui`), `ESPFACE_FAKE_WS_HUGE` (`--huge-ui`), `ESPFACE_FAKE_WS_BUSY` (`--max-clients 1`), `ESPFACE_FAKE_WS_FLAKY` (`--pin=1234 --flaky-auth`); CI starts one fake device per knob on ports 18081 to 18085.
+The integration test is skipped unless `ESPFACE_FAKE_WS` is set, so plain `flutter test` stays offline. `test/integration/hardening_test.dart` is gated the same way per knob: `ESPFACE_FAKE_WS_DROP` (`--pin=1234 --drop-every 8`), `ESPFACE_FAKE_WS_SLOW` (`--slow-ui`), `ESPFACE_FAKE_WS_HUGE` (`--huge-ui`), `ESPFACE_FAKE_WS_BUSY` (`--max-clients 1`), `ESPFACE_FAKE_WS_FLAKY` (`--pin=1234 --flaky-auth`); CI starts one fake device per knob on ports 18081 to 18085. `fake_device_test.dart` also uses `ESPFACE_FAKE_WS_NOENC` (`--pin=1234 --no-enc`) and `ESPFACE_FAKE_WS_REQENC` (`--pin=1234 --require-enc`), ports 18086 and 18087.
 
 ## Release builds (phase 7)
 

@@ -38,7 +38,7 @@ Toasts and dialogs become events too, and the action `espface.answer_dialog` ans
 - Firmware built with espFace 1.0.0 only delivers the values of the first page; rebuild it with espFace 1.1.0 or newer.
 - `secret` text fields get no entity. Home Assistant answers a dialog only through `espface.answer_dialog`.
 - Events are limited to a burst of 10, then 1 per second per entity. Log history replayed on connect fires no events.
-- The protocol has no transport encryption. Keep devices and Home Assistant on a trusted network.
+- The connection is encrypted when the device firmware supports it (espFace newer than 1.1.0). Older devices talk in plaintext; keep those and Home Assistant on a trusted network.
 
 Full documentation: <https://espface.manzari.dev/docs/guide/home-assistant>
 

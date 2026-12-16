@@ -32,7 +32,7 @@ scripts/test.sh ha -k reauth    # extra arguments go to pytest
 scripts/test.sh hassfest        # Home Assistant's validator from ghcr.io/home-assistant/hassfest
 ```
 
-`scripts/test.sh fake` starts five fake devices on the Docker network `espface-ha` (PIN, `--drop-every 8`, `--max-clients 1`, `--flaky-auth`, `--no-page-all`) and removes them afterwards.
+`scripts/test.sh fake` starts seven fake devices on the Docker network `espface-ha` (PIN, `--drop-every 8`, `--max-clients 1`, `--flaky-auth`, `--no-page-all`, `--no-enc`, `--require-enc`) and removes them afterwards.
 
 ## Try it in a local Home Assistant
 
