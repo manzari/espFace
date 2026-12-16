@@ -72,6 +72,8 @@ jobs:
           (node src/index.mjs --port=18083 --huge-ui > /tmp/fake-huge.log 2>&1 &)
           (node src/index.mjs --port=18084 --max-clients 1 > /tmp/fake-busy.log 2>&1 &)
           (node src/index.mjs --port=18085 --pin=1234 --flaky-auth > /tmp/fake-flaky.log 2>&1 &)
+          (node src/index.mjs --port=18086 --pin=1234 --no-enc > /tmp/fake-noenc.log 2>&1 &)
+          (node src/index.mjs --port=18087 --pin=1234 --require-enc > /tmp/fake-reqenc.log 2>&1 &)
           sleep 2
       - uses: actions/cache@v4
         with:
@@ -80,7 +82,9 @@ jobs:
             ~/.gradle
           key: flutter-${{ hashFiles('apps/mobile/pubspec.lock') }}
       - run: cd apps/mobile && flutter pub get && flutter analyze && flutter test
-      - run: cd apps/mobile && ESPFACE_FAKE_WS=ws://localhost:18080/ws flutter test test/integration/fake_device_test.dart
+      - run: |
+          cd apps/mobile && ESPFACE_FAKE_WS=ws://localhost:18080/ws ESPFACE_FAKE_WS_NOENC=ws://localhost:18086/ws \
+            ESPFACE_FAKE_WS_REQENC=ws://localhost:18087/ws flutter test test/integration/fake_device_test.dart
       - run: |
           cd apps/mobile && ESPFACE_FAKE_WS_DROP=ws://localhost:18081/ws ESPFACE_FAKE_WS_SLOW=ws://localhost:18082/ws \
             ESPFACE_FAKE_WS_HUGE=ws://localhost:18083/ws ESPFACE_FAKE_WS_BUSY=ws://localhost:18084/ws \
@@ -120,13 +124,16 @@ jobs:
           (node src/index.mjs --port=18092 --no-sim --max-clients 1 > /tmp/fake-busy.log 2>&1 &)
           (node src/index.mjs --port=18093 --no-sim --pin=1234 --flaky-auth > /tmp/fake-flaky.log 2>&1 &)
           (node src/index.mjs --port=18094 --no-sim --no-page-all > /tmp/fake-legacy.log 2>&1 &)
+          (node src/index.mjs --port=18095 --no-sim --pin=1234 --no-enc > /tmp/fake-noenc.log 2>&1 &)
+          (node src/index.mjs --port=18096 --no-sim --pin=1234 --require-enc > /tmp/fake-reqenc.log 2>&1 &)
       - run: cd integrations/homeassistant && ruff check --no-cache . && ruff format --no-cache --check .
       - run: cd integrations/homeassistant && pytest -p no:homeassistant tests/client
       - run: cd integrations/homeassistant && pytest tests/ha
       - run: |
           cd integrations/homeassistant && ESPFACE_FAKE_WS=ws://localhost:18090/ws ESPFACE_FAKE_WS_DROP=ws://localhost:18091/ws \
             ESPFACE_FAKE_WS_BUSY=ws://localhost:18092/ws ESPFACE_FAKE_WS_FLAKY=ws://localhost:18093/ws \
-            ESPFACE_FAKE_WS_LEGACY=ws://localhost:18094/ws pytest -p no:homeassistant tests/fake_device
+            ESPFACE_FAKE_WS_LEGACY=ws://localhost:18094/ws ESPFACE_FAKE_WS_NOENC=ws://localhost:18095/ws \
+            ESPFACE_FAKE_WS_REQENC=ws://localhost:18096/ws pytest -p no:homeassistant tests/fake_device
 
   docs:
     runs-on: docker
