@@ -73,7 +73,7 @@ esp_err_t WsTransport::wsHandler(httpd_req_t* req) {
     return ESP_OK;
   }
   if (f.type != HTTPD_WS_TYPE_TEXT && f.type != HTTPD_WS_TYPE_BINARY) return ESP_OK;
-  size_t cap = f.type == HTTPD_WS_TYPE_TEXT ? ESPFACE_MAX_MSG : 4096;
+  size_t cap = f.type == HTTPD_WS_TYPE_TEXT ? ESPFACE_MAX_MSG : ENC_MAX_BIN + ENC_OVERHEAD;   // OTA data, or one record
   if (f.len > cap) { logf("frame too large (%u)", (unsigned)f.len); return ESP_OK; }
   uint8_t* buf = (uint8_t*)malloc(f.len + 1);
   if (!buf) return ESP_ERR_NO_MEM;
@@ -167,19 +167,30 @@ bool WsTransport::sendRaw(int fd, httpd_ws_type_t type, const char* data, size_t
   return r == ESP_OK;
 }
 
-bool WsTransport::sendFrame(uint8_t slot, const char* data, size_t len, bool first, bool last) {
+bool WsTransport::sendWs(uint8_t slot, httpd_ws_frame_t& f) {
   if (!hd_ || slot >= ESPFACE_MAX_CLIENTS || fds_[slot] < 0) return false;
+  xSemaphoreTake(mx_, portMAX_DELAY);
+  esp_err_t r = httpd_ws_send_frame_async(hd_, fds_[slot], &f);
+  xSemaphoreGive(mx_);
+  if (r != ESP_OK) { logf("ws slot %u send failed, closing", slot); httpd_sess_trigger_close(hd_, fds_[slot]); }
+  return r == ESP_OK;
+}
+
+bool WsTransport::sendFrame(uint8_t slot, const char* data, size_t len, bool first, bool last) {
   httpd_ws_frame_t f = {};
   f.type = first ? HTTPD_WS_TYPE_TEXT : HTTPD_WS_TYPE_CONTINUE;
   f.final = last;
   f.fragmented = !(first && last);
   f.payload = (uint8_t*)data;
   f.len = len;
-  xSemaphoreTake(mx_, portMAX_DELAY);
-  esp_err_t r = httpd_ws_send_frame_async(hd_, fds_[slot], &f);
-  xSemaphoreGive(mx_);
-  if (r != ESP_OK) { logf("ws slot %u send failed, closing", slot); httpd_sess_trigger_close(hd_, fds_[slot]); }
-  return r == ESP_OK;
+  return sendWs(slot, f);
+}
+
+// One sealed record per binary frame (PROTOCOL.md 8.3).
+bool WsTransport::sendRecord(uint8_t slot, const uint8_t* rec, size_t len) {
+  httpd_ws_frame_t f = {};
+  f.type = HTTPD_WS_TYPE_BINARY; f.final = true; f.payload = (uint8_t*)rec; f.len = len;
+  return sendWs(slot, f);
 }
 
 void WsTransport::close(uint8_t slot) {

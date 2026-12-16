@@ -16,6 +16,7 @@ struct ClientInfo {
   const char* transport;
   bool isWeb;
   bool isHub;   // hello client "hub": an automation controller such as Home Assistant
+  bool encrypted;   // the session runs over the encrypted channel
 };
 
 // Platform-independent heart of the library: sessions, message dispatch, UIs.
@@ -43,6 +44,8 @@ class Core : public UiHost {
   // auth
   void setPin(const char* pin, bool force = false) { auth_.setPin(pin, force); }
   Auth& auth() { return auth_; }
+  void setRequireEnc(bool on) { requireEnc_ = on; }   // refuse plaintext sessions with err 11
+  bool requireEnc() const { return requireEnc_; }
 
   // uis and transports
   Ui& ui() { return *uis_[0]; }
@@ -94,6 +97,11 @@ class Core : public UiHost {
   Client* client(uint8_t slot) { return slot < ESPFACE_MAX_CLIENTS ? &clients_[slot] : nullptr; }
 
  private:
+  void dispatch(Client& c, const char* data, size_t len);
+  void binaryIn(Client& c, const uint8_t* data, size_t len);
+  void onRecord(Client& c, const uint8_t* rec, size_t len);
+  bool startKx(Client& c, void* doc);
+  ClientInfo infoOf(const Client& c) const { return ClientInfo{c.slot, c.tr ? c.tr->name() : "", c.isWeb, c.isHub, c.enc != nullptr}; }
   void handleHello(Client& c, void* doc);
   void handleAuth(Client& c, void* doc);
   void handleTime(Client& c, void* doc);
@@ -119,6 +127,7 @@ class Core : public UiHost {
   std::function<void(RebootReason)> onReboot_;
   bool begun_ = false;
   bool rebootPending_ = false;
+  bool requireEnc_ = false;
   uint32_t rebootAt_ = 0;
   RebootReason rebootReason_ = RebootReason::Sketch;
   bool timeValid_ = false, timeAuthoritative_ = false;

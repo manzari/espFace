@@ -12,6 +12,8 @@
 #include "sys/Ntfy.h"
 #include "sys/Ota.h"
 #include "util/Hmac.h"
+#include "util/Crypto.h"
+#include "proto/Enc.h"
 #include "transport/LineFramer.h"
 #include "transport/BleFramer.h"
 #include "transport/StreamTransport.h"
@@ -28,8 +30,31 @@ struct MemTransport : public Transport {
   bool sendFrame(uint8_t slot, const char* data, size_t len, bool first, bool last) override {
     if (first) partial[slot] = "";
     for (size_t i = 0; i < len; i++) partial[slot] += data[i];
-    if (last) { msgs[slot].push_back(partial[slot]); if (g_out) fprintf(g_out, "%s\n", partial[slot].c_str()); }
+    if (last) { plain[slot]++; msgs[slot].push_back(partial[slot]); if (g_out) fprintf(g_out, "%s\n", partial[slot].c_str()); }
     return true;
+  }
+  // Encrypted sessions: chan is the client side; records wait in pending until the test has finished the handshake.
+  Enc* chan[ESPFACE_MAX_CLIENTS] = {};
+  std::vector<std::vector<uint8_t>> pending[ESPFACE_MAX_CLIENTS];
+  Str rpart[ESPFACE_MAX_CLIENTS];
+  int plain[ESPFACE_MAX_CLIENTS] = {}, records[ESPFACE_MAX_CLIENTS] = {}, bad = 0;
+  ~MemTransport() { for (auto c : chan) delete c; }
+  bool sendRecord(uint8_t slot, const uint8_t* rec, size_t len) override {
+    records[slot]++;
+    pending[slot].push_back(std::vector<uint8_t>(rec, rec + len));
+    drain(slot);
+    return true;
+  }
+  void drain(uint8_t slot) {
+    if (!chan[slot]) return;
+    for (auto& rec : pending[slot]) {
+      std::vector<uint8_t> out(rec.size());
+      if (!chan[slot]->open(rec.data(), rec.size(), out.data())) { bad++; continue; }
+      if (out[0] & ENC_FIRST) rpart[slot] = "";
+      rpart[slot].append((const char*)out.data() + 1, rec.size() - ENC_OVERHEAD);
+      if (out[0] & ENC_LAST) { msgs[slot].push_back(rpart[slot]); if (g_out) fprintf(g_out, "%s\n", rpart[slot].c_str()); }
+    }
+    pending[slot].clear();
   }
   void close(uint8_t slot) override { closed.push_back(slot); }
   bool supportsBinary() const override { return true; }   // stands in for the WebSocket transport
@@ -40,7 +65,7 @@ struct MemTransport : public Transport {
     for (int i = from; i < (int)msgs[slot].size(); i++) if (strstr(msgs[slot][i].c_str(), needle)) return i;
     return -1;
   }
-  void clear() { for (auto& m : msgs) m.clear(); }
+  void clear() { for (auto& m : msgs) m.clear(); for (auto& p : pending) p.clear(); }
 };
 
 struct Rig {
@@ -1117,7 +1142,7 @@ struct FakeStream : public StreamIo {
   int available() override { return (int)(rx.size() - pos); }
   int read() override { return pos < rx.size() ? rx[pos++] : -1; }
   size_t write(const uint8_t* d, size_t n) override {
-    for (size_t i = 0; i < n; i++) { if (d[i] == '\n') { lines.push_back(tx); if (g_out) fprintf(g_out, "%s\n", tx.c_str()); tx = ""; } else tx += (char)d[i]; }
+    for (size_t i = 0; i < n; i++) { if (d[i] == '\n') { lines.push_back(tx); if (g_out && tx.c_str()[0] != '~') fprintf(g_out, "%s\n", tx.c_str()); tx = ""; } else tx += (char)d[i]; }
     return n;
   }
   void push(const char* s) { rx.insert(rx.end(), (const uint8_t*)s, (const uint8_t*)s + strlen(s)); }
@@ -1581,6 +1606,9 @@ struct FuzzRig : public MultiRig {
 void test_fuzz_vectors_mutations_garbage_no_crash_no_leak() {
   std::vector<Str> vec = loadC2dVectors();
   TEST_ASSERT_TRUE_MESSAGE(vec.size() >= 20, "protocol/vectors not found (run from firmware/)");
+  // hellos with kx go last: once one is accepted the session is encrypted and plaintext is ignored until the next prime()
+  auto kxFirst = std::stable_partition(vec.begin(), vec.end(), [](const Str& m) { return m.find("\"kx\"") == Str::npos; });
+  TEST_ASSERT_TRUE(vec.end() - kxFirst >= 3);
   FILE* keep = g_out; g_out = nullptr;
   FuzzRig r; r.prime();
   const int rounds = 40;
@@ -1679,11 +1707,420 @@ void test_heap_steady_state_report() {
   TEST_ASSERT_EQUAL(0, measureUi("FullDemo", buildFullDemo));
 }
 
+// ---- encrypted channel (PROTOCOL.md 8) ---------------------------------------------------------
+static bool loadEncVectors(JsonDocument& d) {
+  FILE* f = fopen("../protocol/enc/vectors.json", "rb");
+  if (!f) return false;
+  std::string s; char b[4096]; size_t n;
+  while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n);
+  fclose(f);
+  return !deserializeJson(d, s);
+}
+static std::vector<uint8_t> unhex(const char* h) {
+  std::vector<uint8_t> o(strlen(h) / 2 + 1);
+  TEST_ASSERT_TRUE(fromHex(h, o.data(), strlen(h) / 2));
+  o.resize(strlen(h) / 2);
+  return o;
+}
+static Str hexOf(const uint8_t* d, size_t n) { std::vector<char> h(2 * n + 1); toHex(d, n, h.data()); return Str(h.data()); }
+
+void test_enc_primitives_match_vectors() {
+  JsonDocument v; TEST_ASSERT_TRUE_MESSAGE(loadEncVectors(v), "protocol/enc/vectors.json");
+  TEST_ASSERT_EQUAL(6, v["x25519"].size());
+  for (JsonObject x : v["x25519"].as<JsonArray>()) {
+    uint8_t out[32];
+    x25519Base(out, unhex(x["priv"]).data()); TEST_ASSERT_EQUAL_STRING(x["pub"], hexOf(out, 32).c_str());
+    x25519(out, unhex(x["priv"]).data(), unhex(x["peer"]).data()); TEST_ASSERT_EQUAL_STRING(x["shared"], hexOf(out, 32).c_str());
+  }
+  TEST_ASSERT_EQUAL(9, v["aead"].size());
+  for (JsonObject a : v["aead"].as<JsonArray>()) {
+    std::vector<uint8_t> key = unhex(a["key"]), ad = unhex(a["ad"]), plain = unhex(a["plain"]), sealed = unhex(a["sealed"]);
+    uint64_t n = a["n"].as<uint64_t>();
+    std::vector<uint8_t> buf(plain.size() + 16);
+    if (plain.size()) memcpy(buf.data(), plain.data(), plain.size());
+    aeadSeal(key.data(), n, ad.data(), ad.size(), buf.data(), plain.size(), buf.data() + plain.size());
+    TEST_ASSERT_EQUAL_STRING(a["sealed"], hexOf(buf.data(), buf.size()).c_str());
+    std::vector<uint8_t> out(plain.size() + 1);
+    TEST_ASSERT_TRUE(aeadOpen(key.data(), n, ad.data(), ad.size(), sealed.data(), plain.size(), sealed.data() + plain.size(), out.data()));
+    TEST_ASSERT_EQUAL_STRING(a["plain"], hexOf(out.data(), plain.size()).c_str());
+    sealed[sealed.size() - 1] ^= 1;
+    TEST_ASSERT_FALSE(aeadOpen(key.data(), n, ad.data(), ad.size(), sealed.data(), plain.size(), sealed.data() + plain.size(), out.data()));
+    sealed[sealed.size() - 1] ^= 1;
+    TEST_ASSERT_FALSE(aeadOpen(key.data(), n + 1, ad.data(), ad.size(), sealed.data(), plain.size(), sealed.data() + plain.size(), out.data()));
+    if (plain.size()) { sealed[0] ^= 0x80; TEST_ASSERT_FALSE(aeadOpen(key.data(), n, ad.data(), ad.size(), sealed.data(), plain.size(), sealed.data() + plain.size(), out.data())); }
+  }
+  uint8_t psk[32]; pskOf(v["psk"]["tok"], psk);
+  TEST_ASSERT_EQUAL_STRING(v["psk"]["psk"], hexOf(psk, 32).c_str());
+  for (JsonObject l : v["lines"].as<JsonArray>()) {
+    std::vector<uint8_t> rec = unhex(l["record"]);
+    std::vector<char> b64(rec.size() * 2 + 8);
+    size_t n = base64Encode(rec.data(), rec.size(), b64.data()); b64[n] = 0;
+    const char* line = l["line"];
+    TEST_ASSERT_EQUAL_STRING(line + 1, b64.data());
+    std::vector<uint8_t> back(n);
+    TEST_ASSERT_EQUAL((int)rec.size(), base64Decode(line + 1, strlen(line + 1), back.data()));
+    TEST_ASSERT_EQUAL_MEMORY(rec.data(), back.data(), rec.size());
+  }
+  uint8_t o[8];
+  TEST_ASSERT_EQUAL(1, base64Decode("QQ==", 4, o)); TEST_ASSERT_EQUAL(2, base64Decode("QUI=", 4, o)); TEST_ASSERT_EQUAL(3, base64Decode("QUJD", 4, o));
+  TEST_ASSERT_EQUAL(-1, base64Decode("QQ=", 3, o)); TEST_ASSERT_EQUAL(-1, base64Decode("Q=Q=", 4, o)); TEST_ASSERT_EQUAL(-1, base64Decode("QQ==QUJD", 8, o));
+  TEST_ASSERT_EQUAL(-1, base64Decode("QU-D", 4, o)); TEST_ASSERT_EQUAL(0, base64Decode("", 0, o));
+}
+
+void test_enc_handshake_and_records_match_vectors() {
+  JsonDocument v; TEST_ASSERT_TRUE(loadEncVectors(v));
+  uint8_t psk[32]; pskOf(v["psk"]["tok"], psk);
+  for (JsonObject hs : v["handshakes"].as<JsonArray>()) {
+    bool isPsk = !strcmp(hs["m"], "psk");
+    std::vector<uint8_t> m1 = unhex(hs["msg1"]), ed = unhex(hs["e_d"]);
+    uint8_t m2[48]; EncKeys k;
+    TEST_ASSERT_TRUE(kxRespond(isPsk ? psk : nullptr, m1.data(), m1.size(), ed.data(), m2, k));
+    TEST_ASSERT_EQUAL_STRING(hs["msg2"], hexOf(m2, 48).c_str());
+    TEST_ASSERT_EQUAL_STRING(hs["h"], hexOf(k.h, 32).c_str());
+    TEST_ASSERT_EQUAL_STRING(hs["c2d"], hexOf(k.c2d, 32).c_str());
+    TEST_ASSERT_EQUAL_STRING(hs["d2c"], hexOf(k.d2c, 32).c_str());
+    TEST_ASSERT_FALSE(kxRespond(isPsk ? psk : nullptr, m1.data(), m1.size() - 1, ed.data(), m2, k));
+    if (isPsk) { psk[0] ^= 1; TEST_ASSERT_FALSE(kxRespond(psk, m1.data(), m1.size(), ed.data(), m2, k)); psk[0] ^= 1; }
+    if (isPsk) { m1[40] ^= 1; TEST_ASSERT_FALSE(kxRespond(psk, m1.data(), m1.size(), ed.data(), m2, k)); }
+  }
+  uint8_t zero[32] = {0}, e[32] = {1}, m2[48]; EncKeys k;
+  TEST_ASSERT_FALSE(kxRespond(nullptr, zero, 32, e, m2, k));   // low-order point: all-zero secret
+  // PIN proof bound to the handshake hash
+  JsonObject p = v["pin"];
+  Str bound = p["id"].as<const char*>(); bound += p["h"].as<const char*>();
+  char mac[65]; pinMac(p["pin"], p["nonce"], bound.c_str(), mac);
+  TEST_ASSERT_EQUAL_STRING(p["mac"], mac);
+  // records: the device seals d2c and opens c2d
+  EncKeys keys;
+  memcpy(keys.c2d, unhex(v["records"]["c2d"]).data(), 32); memcpy(keys.d2c, unhex(v["records"]["d2c"]).data(), 32); memset(keys.h, 0, 32);
+  Enc dev(keys, false);
+  Str msg; int d2c = 0, c2d = 0;
+  JsonArray recs = v["records"]["list"];
+  for (JsonObject r : recs) {
+    std::vector<uint8_t> rec = unhex(r["record"]);
+    std::vector<uint8_t> out(rec.size());
+    if (!strcmp(r["dir"], "c2d")) {
+      c2d++;
+      TEST_ASSERT_TRUE(dev.open(rec.data(), rec.size(), out.data()));
+      TEST_ASSERT_EQUAL(r["flags"].as<int>(), out[0]);
+      TEST_ASSERT_FALSE(dev.open(rec.data(), rec.size(), out.data()));   // replay
+      if (out[0] & ENC_FIRST) msg = "";
+      msg.append((const char*)out.data() + 1, rec.size() - ENC_OVERHEAD);
+      if (r["text"].is<const char*>()) TEST_ASSERT_EQUAL_STRING(r["text"], msg.c_str());
+      if (r["bin"].is<const char*>()) TEST_ASSERT_EQUAL_STRING(r["bin"], hexOf((const uint8_t*)msg.data(), msg.size()).c_str());
+    } else {
+      d2c++;
+      TEST_ASSERT_EQUAL((uint32_t)r["ctr"].as<int>(), (uint32_t)dev.tx);
+      // recover the plaintext with the client keys, then seal it again as the device
+      EncKeys sw; memcpy(sw.c2d, keys.d2c, 32); memcpy(sw.d2c, keys.c2d, 32); memset(sw.h, 0, 32);
+      Enc cli(sw, false);
+      TEST_ASSERT_TRUE(cli.open(rec.data(), rec.size(), out.data()));
+      size_t n = rec.size() - ENC_OVERHEAD;
+      std::vector<uint8_t> again(rec.size());
+      if (n) memcpy(again.data() + ENC_HEAD, out.data() + 1, n);
+      TEST_ASSERT_EQUAL(rec.size(), dev.seal(again.data(), out[0], n));
+      TEST_ASSERT_EQUAL_MEMORY(rec.data(), again.data(), rec.size());
+    }
+  }
+  TEST_ASSERT_TRUE(d2c >= 6 && c2d >= 4);
+}
+
+// Client half of the handshake, for the tests.
+struct KxClient {
+  Noise s; uint8_t e[32];
+  Str hello(const char* method, const char* pskTok = nullptr, const char* clearTok = nullptr) {
+    s.init(pskTok != nullptr);
+    if (pskTok) { uint8_t key[32]; pskOf(pskTok, key); s.mixKeyAndHash(key); }
+    randomBytes(e, 32);
+    uint8_t m1[48]; x25519Base(m1, e); s.ephemeral(m1);
+    size_t n = 32 + s.seal(m1 + 32);
+    Str m = "{\"t\":\"hello\",\"v\":1,\"client\":\"app\"";
+    if (clearTok) { m += ",\"tok\":\""; m += clearTok; m += "\""; }
+    m += ",\"kx\":{\"m\":\""; m += method; m += "\",\"d\":\""; m += hexOf(m1, n); m += "\"}}";
+    return m;
+  }
+  // The client's record layer from the kx answer; null when the answer does not verify.
+  Enc* finish(const char* d) {
+    uint8_t m2[48], dh[32];
+    if (!d || !fromHex(d, m2, 48)) return nullptr;
+    s.ephemeral(m2); x25519(dh, e, m2); s.mixKey(dh, 32);
+    if (!s.open(m2 + 32, 16)) return nullptr;
+    EncKeys k; s.split(k.d2c, k.c2d); memcpy(k.h, s.h, 32);   // swapped: the client sends with the first key
+    return new Enc(k, false);
+  }
+};
+
+struct EncRig : Rig {
+  KxClient kc;
+  EncRig(const char* pin = nullptr) : Rig(pin) {}
+  Enc* ch() { return tr.chan[slot]; }
+  // hello with kx on the open slot; true when the device accepted and the channel is up
+  bool kx(const char* method, const char* pskTok = nullptr, const char* clearTok = nullptr) {
+    int before = tr.count((uint8_t)slot);
+    delete tr.chan[slot]; tr.chan[slot] = nullptr; tr.pending[slot].clear();   // a channel of an earlier connection
+    sendMsg(kc.hello(method, pskTok, clearTok).c_str());
+    if (tr.count((uint8_t)slot) <= before) return false;
+    JsonDocument k = tr.at((uint8_t)slot, before);
+    if (strcmp(k["t"] | "", "kx") || !k["d"].is<const char*>()) return false;
+    Enc* c = kc.finish(k["d"]);
+    if (!c) return false;
+    tr.chan[slot] = c;
+    tr.drain((uint8_t)slot);
+    return true;
+  }
+  void rec(uint8_t flags, const char* data, size_t n) {
+    std::vector<uint8_t> r(n + ENC_OVERHEAD);
+    if (n) memcpy(r.data() + ENC_HEAD, data, n);
+    size_t len = ch()->seal(r.data(), flags, n);
+    core.onBinary((uint8_t)slot, r.data(), len);
+  }
+  void sendEnc(const char* json, size_t chunk = 1024) {
+    size_t n = strlen(json);
+    for (size_t off = 0; off == 0 || off < n; off += chunk) {
+      size_t take = n - off < chunk ? n - off : chunk;
+      rec((uint8_t)((off == 0 ? ENC_FIRST : 0) | (off + take >= n ? ENC_LAST : 0)), json + off, take);
+    }
+  }
+  Str boundMac(const char* pin, const char* nonce) {
+    Str b = "a1b2c3"; b += ch()->h;
+    char mac[65]; pinMac(pin, nonce, b.c_str(), mac);
+    return Str(mac);
+  }
+  void auth(const char* mac) { Str m = "{\"t\":\"auth\",\"mac\":\""; m += mac; m += "\"}"; sendEnc(m.c_str()); }
+};
+
+void test_enc_nn_pin_flow_then_psk_reconnect() {
+  EncRig r("1234"); buildDemo(r.core.ui());
+  bool seenEnc = false; r.core.onConnect([&](const ClientInfo& i) { seenEnc = i.encrypted; });
+  r.open();
+  TEST_ASSERT_TRUE(r.kx("nn"));
+  TEST_ASSERT_EQUAL(2, r.tr.count());                              // kx in clear, hello as a record
+  TEST_ASSERT_EQUAL_STRING("kx", r.tr.at(0, 0)["t"]); TEST_ASSERT_EQUAL_STRING("nn", r.tr.at(0, 0)["m"]);
+  TEST_ASSERT_EQUAL(1, r.tr.plain[0]); TEST_ASSERT_EQUAL(1, r.tr.records[0]);
+  JsonDocument h = r.tr.last();
+  TEST_ASSERT_EQUAL_STRING("hello", h["t"]); TEST_ASSERT_FALSE(h["ok"].as<bool>()); TEST_ASSERT_EQUAL_STRING("pin", h["auth"]);
+  r.sendEnc("{\"t\":\"set\",\"id\":\"pump\",\"v\":true}");
+  TEST_ASSERT_EQUAL(3, r.tr.last()["code"].as<int>());
+  char plainMac[65]; pinMac("1234", h["nonce"], "a1b2c3", plainMac);
+  r.auth(plainMac);                                                // a proof without the handshake hash
+  TEST_ASSERT_FALSE(r.tr.last()["ok"].as<bool>()); TEST_ASSERT_EQUAL(4, r.tr.last()["left"].as<int>());
+  r.sendEnc("{\"t\":\"hello\",\"v\":1,\"client\":\"app\",\"kx\":{\"m\":\"nn\",\"d\":\"00\"}}");   // kx inside the channel is ignored
+  h = r.tr.last();
+  TEST_ASSERT_EQUAL_STRING("hello", h["t"]); TEST_ASSERT_EQUAL(32, strlen(h["nonce"] | ""));
+  r.tr.clear();
+  r.auth(r.boundMac("1234", h["nonce"]).c_str());
+  TEST_ASSERT_TRUE(r.tr.at(0, 0)["ok"].as<bool>());
+  Str tok = r.tr.at(0, 0)["tok"].as<const char*>();
+  TEST_ASSERT_EQUAL_STRING("ui", r.tr.at(0, 1)["t"]); TEST_ASSERT_EQUAL_STRING("upd", r.tr.at(0, 2)["t"]);
+  TEST_ASSERT_TRUE(r.tr.msgs[0][1].length() > 1024);               // the ui came in several records
+  TEST_ASSERT_EQUAL(1, r.tr.plain[0]); TEST_ASSERT_EQUAL(0, r.tr.bad);
+  TEST_ASSERT_TRUE(seenEnc);
+  r.sendEnc("{\"t\":\"set\",\"id\":\"pump\",\"v\":true}");
+  TEST_ASSERT_TRUE(r.core.ui().get("pump")->asBool());
+  r.core.onClose((uint8_t)r.slot);
+
+  // psk: the token never travels, the handshake authenticates
+  r.tr.clear(); r.open();
+  TEST_ASSERT_TRUE(r.kx("psk", tok.c_str()));
+  TEST_ASSERT_EQUAL_STRING("psk", r.tr.at(0, 0)["m"]);
+  TEST_ASSERT_TRUE(r.tr.at(0, 1)["ok"].as<bool>()); TEST_ASSERT_EQUAL_STRING("pin", r.tr.at(0, 1)["auth"]);
+  TEST_ASSERT_EQUAL_STRING("ui", r.tr.at(0, 2)["t"]);
+  TEST_ASSERT_EQUAL(1, r.core.clients());
+  r.core.onClose((uint8_t)r.slot);
+
+  // an unknown token is refused in clear; nn follows on the same connection
+  r.tr.clear(); r.open();
+  TEST_ASSERT_FALSE(r.kx("psk", "ffffffffffffffffffffffffffffffff"));
+  JsonDocument ref = r.tr.at(0, 0);
+  TEST_ASSERT_EQUAL_STRING("kx", ref["t"]); TEST_ASSERT_TRUE(ref["d"].isNull());
+  TEST_ASSERT_EQUAL_STRING("nn", ref["ms"][0]); TEST_ASSERT_EQUAL_STRING("psk", ref["ms"][1]);
+  TEST_ASSERT_NULL(r.core.client((uint8_t)r.slot)->enc);
+  TEST_ASSERT_TRUE(r.kx("nn"));
+  TEST_ASSERT_FALSE(r.tr.last()["ok"].as<bool>());
+  r.core.onClose((uint8_t)r.slot);
+
+  // a token from a plaintext session next to nn authenticates at once
+  r.tr.clear(); r.open();
+  TEST_ASSERT_TRUE(r.kx("nn", nullptr, tok.c_str()));
+  TEST_ASSERT_TRUE(r.tr.at(0, 1)["ok"].as<bool>());
+  r.core.onClose((uint8_t)r.slot);
+
+  // revoke: the psk no longer matches
+  r.core.auth().revoke();
+  r.tr.clear(); r.open();
+  TEST_ASSERT_FALSE(r.kx("psk", tok.c_str()));
+}
+
+void test_enc_refusals_and_require() {
+  EncRig r; r.core.ui().sw("a", "A");
+  r.open();
+  r.sendMsg("{\"t\":\"hello\",\"v\":1,\"client\":\"app\",\"kx\":{\"m\":\"cpace\",\"d\":\"0011\"}}");
+  TEST_ASSERT_EQUAL_STRING("kx", r.tr.last()["t"]); TEST_ASSERT_EQUAL_STRING("cpace", r.tr.last()["m"]); TEST_ASSERT_TRUE(r.tr.last()["d"].isNull());
+  r.sendMsg("{\"t\":\"hello\",\"v\":1,\"client\":\"app\",\"kx\":{\"m\":\"nn\",\"d\":\"zz\"}}");
+  TEST_ASSERT_TRUE(r.tr.last()["d"].isNull());
+  r.sendMsg("{\"t\":\"hello\",\"v\":1,\"client\":\"app\",\"kx\":{\"m\":\"nn\",\"d\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}");
+  TEST_ASSERT_TRUE(r.tr.last()["d"].isNull());                     // low-order key
+  r.sendMsg("{\"t\":\"hello\",\"v\":1,\"client\":\"app\",\"kx\":{\"m\":\"averyveryverylongmethodname\",\"d\":\"00\"}}");
+  TEST_ASSERT_EQUAL(8, strlen(r.tr.last()["m"] | ""));
+  r.sendMsg("{\"t\":\"hello\",\"v\":1,\"client\":\"app\",\"kx\":5}");   // not an object: a plain hello
+  TEST_ASSERT_EQUAL_STRING("hello", r.tr.at(0, r.tr.find("\"t\":\"hello\""))["t"]);
+  TEST_ASSERT_EQUAL(0, r.tr.records[0]);
+  r.core.onClose((uint8_t)r.slot);
+
+  r.core.setRequireEnc(true);
+  r.tr.clear(); r.open();
+  r.hello();
+  TEST_ASSERT_EQUAL(11, r.tr.last()["code"].as<int>()); TEST_ASSERT_EQUAL_STRING("hello", r.tr.last()["ref"]);
+  TEST_ASSERT_EQUAL(0, r.core.clients());
+  r.sendMsg("{\"t\":\"set\",\"id\":\"a\",\"v\":true}");
+  TEST_ASSERT_EQUAL(3, r.tr.last()["code"].as<int>());
+  TEST_ASSERT_TRUE(r.kx("nn"));                                    // no PIN: ready at once
+  int hi = r.tr.find("\"t\":\"hello\"");
+  TEST_ASSERT_TRUE(r.tr.at(0, hi)["ok"].as<bool>()); TEST_ASSERT_EQUAL_STRING("none", r.tr.at(0, hi)["auth"]);
+  TEST_ASSERT_EQUAL(1, r.core.clients());
+}
+
+void test_enc_record_rules() {
+  EncRig r; r.core.ui().textarea("notes", "Notes", 2000); r.core.ui().slider("n", "N", 0, 100);
+  std::vector<uint8_t> bin; r.core.binaryHook = [&](uint8_t, const uint8_t* d, size_t n) { bin.assign(d, d + n); return true; };
+  r.open(); TEST_ASSERT_TRUE(r.kx("nn"));
+  r.tr.clear();
+  // replay: the same record twice changes the value once
+  std::vector<uint8_t> one(64 + ENC_OVERHEAD);
+  const char* set1 = "{\"t\":\"set\",\"id\":\"n\",\"v\":1}";
+  memcpy(one.data() + ENC_HEAD, set1, strlen(set1));
+  size_t len = r.ch()->seal(one.data(), ENC_FIRST | ENC_LAST, strlen(set1));
+  r.core.onBinary(0, one.data(), len);
+  TEST_ASSERT_EQUAL(1, r.core.ui().get("n")->asInt());
+  r.core.ui().set("n", 5);
+  r.core.onBinary(0, one.data(), len);
+  TEST_ASSERT_EQUAL(5, r.core.ui().get("n")->asInt());
+  // a text frame and a truncated or altered record are ignored
+  r.core.onMessage(0, set1, strlen(set1));
+  r.core.onBinary(0, one.data(), 10);
+  one[12] ^= 1; r.core.onBinary(0, one.data(), len);
+  TEST_ASSERT_EQUAL(5, r.core.ui().get("n")->asInt()); TEST_ASSERT_EQUAL(0, r.tr.count());
+  // a chunked message
+  Str big = "{\"t\":\"set\",\"id\":\"notes\",\"v\":\""; for (int i = 0; i < 1500; i++) big += (char)('a' + i % 26); big += "\"}";
+  r.sendEnc(big.c_str(), 400);
+  TEST_ASSERT_EQUAL(1500, r.core.ui().get("notes")->asStr().length());
+  TEST_ASSERT_NULL(r.core.client(0)->enc->part);
+  // a lost chunk discards the message, the next message is fine
+  r.core.ui().set("notes", "x");
+  size_t n = big.length();
+  r.rec(ENC_FIRST, big.c_str(), 400); r.rec(0, big.c_str() + 400, 400);
+  r.ch()->tx++;                                                    // chunk 3 never arrives
+  r.rec(ENC_LAST, big.c_str() + 1200, n - 1200);
+  TEST_ASSERT_EQUAL_STRING("x", r.core.ui().get("notes")->asStr().c_str());
+  r.rec(ENC_LAST, "}", 1); r.rec(0, "{", 1);                       // continuations without an open message
+  TEST_ASSERT_EQUAL(0, r.tr.count());
+  r.sendEnc("{\"t\":\"set\",\"id\":\"n\",\"v\":7}");
+  TEST_ASSERT_EQUAL(7, r.core.ui().get("n")->asInt());
+  // a gap between messages is fine
+  r.ch()->tx += 1000;
+  r.sendEnc("{\"t\":\"set\",\"id\":\"n\",\"v\":8}");
+  TEST_ASSERT_EQUAL(8, r.core.ui().get("n")->asInt());
+  // oversize: err 2 as a record, the rest of the message is skipped
+  Str huge = "{\"t\":\"set\",\"id\":\"notes\",\"v\":\""; for (int i = 0; i < 2100; i++) huge += 'z'; huge += "\"}";
+  r.sendEnc(huge.c_str());
+  TEST_ASSERT_EQUAL(1, r.tr.count()); TEST_ASSERT_EQUAL(2, r.tr.last()["code"].as<int>());
+  TEST_ASSERT_EQUAL(1, r.tr.plain[0]);
+  // binary frame
+  uint8_t data[300]; for (int i = 0; i < 300; i++) data[i] = (uint8_t)i;
+  r.rec(ENC_FIRST | ENC_LAST | ENC_BIN, (const char*)data, sizeof data);
+  TEST_ASSERT_EQUAL(300, bin.size()); TEST_ASSERT_EQUAL_MEMORY(data, bin.data(), 300);
+  bin.clear();
+  r.rec(ENC_FIRST | ENC_BIN, (const char*)data, 10); r.rec(ENC_LAST | ENC_BIN, (const char*)data, 10);   // never chunked
+  TEST_ASSERT_EQUAL(0, bin.size());
+  r.sendEnc("not json");
+  TEST_ASSERT_EQUAL(1, r.tr.last()["code"].as<int>());
+  TEST_ASSERT_EQUAL(0, r.tr.bad);
+}
+
+// A transport whose messages are raw bytes (BLE): records arrive through onMessage.
+struct ByteTransport : MemTransport { bool supportsBinary() const override { return false; } };
+
+void test_enc_over_byte_transport() {
+  MemStore store; ByteTransport tr; Core core;
+  core.setId("a1b2c3").setVersion("1.0.0"); core.addTransport(&tr); core.begin("Test", &store);
+  core.ui().sw("pump", "Pump");
+  int slot = core.onOpen(&tr);
+  KxClient kc; Str hello = kc.hello("nn");
+  core.onMessage((uint8_t)slot, hello.c_str(), hello.length());
+  tr.chan[slot] = kc.finish(tr.at((uint8_t)slot, 0)["d"]);
+  TEST_ASSERT_NOT_NULL(tr.chan[slot]); tr.drain((uint8_t)slot);
+  TEST_ASSERT_TRUE(tr.at((uint8_t)slot, 1)["ok"].as<bool>());
+  const char* set = "{\"t\":\"set\",\"id\":\"pump\",\"v\":true}";
+  std::vector<uint8_t> rec(strlen(set) + ENC_OVERHEAD);
+  memcpy(rec.data() + ENC_HEAD, set, strlen(set));
+  size_t len = tr.chan[slot]->seal(rec.data(), ENC_FIRST | ENC_LAST, strlen(set));
+  core.onMessage((uint8_t)slot, (const char*)rec.data(), len);
+  TEST_ASSERT_TRUE(core.ui().get("pump")->asBool());
+  core.onMessage((uint8_t)slot, set, strlen(set));                // plaintext inside the session: not a record
+  TEST_ASSERT_EQUAL(0, tr.bad);
+}
+
+void test_enc_over_stream() {
+  StreamRig r("1234"); r.core.ui().sw("pump", "Pump");
+  KxClient kc;
+  r.send((kc.hello("nn") + "\n").c_str());
+  TEST_ASSERT_EQUAL(2, r.io.lines.size());
+  JsonDocument k = r.io.at(0);
+  TEST_ASSERT_EQUAL_STRING("kx", k["t"]);
+  Enc* ch = kc.finish(k["d"]); TEST_ASSERT_NOT_NULL(ch);
+  auto openLine = [&](const Str& line) {
+    TEST_ASSERT_EQUAL('~', line[0]);
+    std::vector<uint8_t> rec(line.length()), out(line.length());
+    int n = base64Decode(line.c_str() + 1, line.length() - 1, rec.data()); TEST_ASSERT_TRUE(n >= (int)ENC_OVERHEAD);
+    TEST_ASSERT_TRUE(ch->open(rec.data(), (size_t)n, out.data()));
+    Str s((const char*)out.data() + 1, (size_t)n - ENC_OVERHEAD);
+    if ((out[0] & (ENC_FIRST | ENC_LAST)) == (ENC_FIRST | ENC_LAST) && g_out) fprintf(g_out, "%s\n", s.c_str());
+    return s;
+  };
+  auto sendLine = [&](const char* json) {
+    std::vector<uint8_t> rec(strlen(json) + ENC_OVERHEAD);
+    memcpy(rec.data() + ENC_HEAD, json, strlen(json));
+    size_t len = ch->seal(rec.data(), ENC_FIRST | ENC_LAST, strlen(json));
+    std::vector<char> b(len * 2 + 8); size_t n = base64Encode(rec.data(), len, b.data());
+    Str line = "~"; line.append(b.data(), n); line += "\n";
+    r.send(line.c_str());
+  };
+  JsonDocument h; deserializeJson(h, openLine(r.io.lines[1]));
+  TEST_ASSERT_EQUAL_STRING("hello", h["t"]); TEST_ASSERT_FALSE(h["ok"].as<bool>());
+  Str b = "a1b2c3"; b += ch->h;
+  char mac[65]; pinMac("1234", h["nonce"], b.c_str(), mac);
+  Str a = "{\"t\":\"auth\",\"mac\":\""; a += mac; a += "\"}";
+  sendLine(a.c_str());
+  JsonDocument au; deserializeJson(au, openLine(r.io.lines[2]));
+  TEST_ASSERT_TRUE(au["ok"].as<bool>());
+  TEST_ASSERT_EQUAL(1, r.core.clients());
+  for (size_t i = 3; i < r.io.lines.size(); i++) openLine(r.io.lines[i]);
+  sendLine("{\"t\":\"set\",\"id\":\"pump\",\"v\":true}");
+  TEST_ASSERT_TRUE(r.core.ui().get("pump")->asBool());
+  size_t before = r.io.lines.size();
+  r.send("~not base64!\n"); r.send("~QUJD\n"); r.send("{\"t\":\"set\",\"id\":\"pump\",\"v\":false}\n");
+  TEST_ASSERT_TRUE(r.core.ui().get("pump")->asBool()); TEST_ASSERT_EQUAL(before, r.io.lines.size());
+  delete ch;
+  // a plaintext hello restarts the session without the channel
+  r.send("{\"t\":\"hello\",\"v\":1,\"client\":\"app\"}\n");
+  TEST_ASSERT_EQUAL_STRING("hello", r.io.last()["t"]); TEST_ASSERT_FALSE(r.io.last()["ok"].as<bool>());
+  TEST_ASSERT_EQUAL(0, r.core.clients());
+  StreamRig idle; idle.send("~QUJD\n");                            // a record without a session opens nothing
+  TEST_ASSERT_FALSE(idle.tr.open());
+}
+
 int main() {
   mkdir("test_output", 0755);
   g_out = fopen("test_output/d2c.jsonl", "w");
   UNITY_BEGIN();
   RUN_TEST(test_hmac_vector);
+  RUN_TEST(test_enc_primitives_match_vectors);
+  RUN_TEST(test_enc_handshake_and_records_match_vectors);
+  RUN_TEST(test_enc_nn_pin_flow_then_psk_reconnect);
+  RUN_TEST(test_enc_refusals_and_require);
+  RUN_TEST(test_enc_record_rules);
+  RUN_TEST(test_enc_over_byte_transport);
+  RUN_TEST(test_enc_over_stream);
   RUN_TEST(test_json_writer_escapes);
   RUN_TEST(test_hello_without_pin_sends_ui_and_upd);
   RUN_TEST(test_pin_flow_wrong_then_right_then_token);

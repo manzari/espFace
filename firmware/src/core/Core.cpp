@@ -22,7 +22,7 @@ static Value toValue(JsonVariantConst v) {
 }
 
 Core::Core() { uis_.push_back(new Ui("main")); for (uint8_t i = 0; i < ESPFACE_MAX_CLIENTS; i++) clients_[i].slot = i; }
-Core::~Core() { for (auto u : uis_) delete u; }
+Core::~Core() { for (auto u : uis_) delete u; for (auto& c : clients_) delete c.enc; }
 
 void Core::begin(const char* name, Store* store) {
   name_ = name; store_ = store; fw_ = fw_.length() ? fw_ : "0.0.0";
@@ -47,7 +47,7 @@ uint8_t Core::hubs() const { uint8_t n = 0; for (auto& c : clients_) if (c.used 
 void Core::send(uint8_t slot, const std::function<void(JsonWriter&)>& fill) {
   Client* c = client(slot);
   if (!c || !c->used || !c->tr) return;
-  FrameSink sink(*c->tr, slot);
+  FrameSink sink(*c->tr, slot, c->enc);
   { JsonWriter jw(sink); fill(jw); }
   sink.end();
 }
@@ -85,37 +85,120 @@ void Core::onClose(uint8_t slot) {
   if (!c || !c->used) return;
   bool wasReady = c->ready;
   if (closeHook) closeHook(slot);
-  ClientInfo info{slot, c->tr ? c->tr->name() : "", c->isWeb, c->isHub};
+  ClientInfo info = infoOf(*c);
   c->reset(); c->slot = slot;
   if (wasReady && onDisconnect_) onDisconnect_(info);
 }
 
+// In an encrypted session both entry points carry records: binary frames on a WebSocket, whole messages on BLE,
+// decoded `~` lines on a stream. A WebSocket text frame is ignored then.
 void Core::onBinary(uint8_t slot, const uint8_t* data, size_t len) {
   Client* c = client(slot);
-  if (!c || !c->used || !c->authed) return;
-  if (!binaryHook || !binaryHook(slot, data, len)) sendErr(slot, 10, "no binary session", "ota");
+  if (!c || !c->used) return;
+#ifndef ESPFACE_NO_ENC
+  if (c->enc) return onRecord(*c, data, len);
+#endif
+  if (c->tr && c->tr->supportsBinary()) binaryIn(*c, data, len);
 }
 
 void Core::onMessage(uint8_t slot, const char* data, size_t len) {
   Client* c = client(slot);
   if (!c || !c->used) return;
+#ifndef ESPFACE_NO_ENC
+  if (c->enc) { if (!c->tr || !c->tr->supportsBinary()) onRecord(*c, (const uint8_t*)data, len); return; }
+#endif
+  dispatch(*c, data, len);
+}
+
+void Core::binaryIn(Client& c, const uint8_t* data, size_t len) {
+  if (!c.authed) return;
+  if (!binaryHook || !binaryHook(c.slot, data, len)) sendErr(c.slot, 10, "no binary session", "ota");
+}
+
+void Core::dispatch(Client& c, const char* data, size_t len) {
+  uint8_t slot = c.slot;
   if (len > ESPFACE_MAX_MSG) return sendErr(slot, 2, "message too large");
   JsonDocument d;
   if (deserializeJson(d, data, len) || !d.is<JsonObject>()) return sendErr(slot, 1, "bad json");
   const char* t = d["t"];
   if (!t) return sendErr(slot, 1, "missing t");
   void* doc = &d;
-  if (!strcmp(t, "hello")) return handleHello(*c, doc);
-  if (!strcmp(t, "auth")) return handleAuth(*c, doc);
-  if (!c->authed) return sendErr(slot, 3, "unauthorized", t);
-  if (!strcmp(t, "time")) return handleTime(*c, doc);
-  if (!strcmp(t, "set")) return handleSet(*c, doc);
-  if (!strcmp(t, "ev")) return handleEv(*c, doc);
-  if (!strcmp(t, "dlg")) return handleDlg(*c, doc);
-  if (!strcmp(t, "page")) return handlePage(*c, doc);
-  if (!strcmp(t, "sys")) return handleSys(*c, doc);
+  if (!strcmp(t, "hello")) return handleHello(c, doc);
+  if (!strcmp(t, "auth")) return handleAuth(c, doc);
+  if (!c.authed) return sendErr(slot, 3, "unauthorized", t);
+  if (!strcmp(t, "time")) return handleTime(c, doc);
+  if (!strcmp(t, "set")) return handleSet(c, doc);
+  if (!strcmp(t, "ev")) return handleEv(c, doc);
+  if (!strcmp(t, "dlg")) return handleDlg(c, doc);
+  if (!strcmp(t, "page")) return handlePage(c, doc);
+  if (!strcmp(t, "sys")) return handleSys(c, doc);
   // unknown types are ignored
 }
+
+#ifndef ESPFACE_NO_ENC
+// PROTOCOL.md 8.3: replays and bad tags are dropped; a chunk that does not continue the open message discards it.
+void Core::onRecord(Client& c, const uint8_t* rec, size_t len) {
+  Enc& e = *c.enc;
+  if (len < ENC_OVERHEAD || len > ENC_OVERHEAD + ENC_MAX_BIN) return;
+  uint8_t* buf = (uint8_t*)malloc(len - 23);   // flags, payload, NUL
+  if (!buf) return;
+  uint64_t prev = e.rxLast; bool had = e.rxAny;
+  if (!e.open(rec, len, buf)) { free(buf); return; }
+  uint8_t flags = buf[0];
+  char* p = (char*)buf + 1; size_t n = len - ENC_OVERHEAD;
+  p[n] = 0;
+  bool first = flags & ENC_FIRST, last = flags & ENC_LAST;
+  if (first && last) {
+    e.dropPart();
+    if (flags & ENC_BIN) binaryIn(c, (const uint8_t*)p, n); else dispatch(c, p, n);
+  } else if (flags & ENC_BIN) {
+    e.dropPart();                                // a binary frame is always one record
+  } else {
+    if (first) { e.dropPart(); e.part = (char*)malloc(ESPFACE_MAX_MSG + 1); e.partOpen = e.part != nullptr; }
+    else if (!e.partOpen || !had || e.rxLast != prev + 1) e.dropPart();
+    if (e.partOpen && e.partLen + n > ESPFACE_MAX_MSG) { e.dropPart(); sendErr(c.slot, 2, "message too large"); }
+    else if (e.partOpen) {
+      memcpy(e.part + e.partLen, p, n); e.partLen += n;
+      if (last) {
+        e.part[e.partLen] = 0; e.partOpen = false;
+        dispatch(c, e.part, e.partLen);
+        if (c.enc) c.enc->dropPart();
+      }
+    }
+  }
+  free(buf);
+}
+
+// Key exchange asked for in hello (PROTOCOL.md 8.1). The kx answer is the last plaintext frame of the session.
+// Returns false when the exchange was refused; the refusal has been sent.
+bool Core::startKx(Client& c, void* doc) {
+  const char* m = DOC["kx"]["m"] | "";
+  const char* d = DOC["kx"]["d"] | "";
+  bool nn = !strcmp(m, "nn"), psk = !strcmp(m, "psk");
+  uint8_t msg1[48], msg2[48], ePriv[32];
+  size_t n = strlen(d) / 2;
+  EncKeys keys;
+  bool ok = (nn || psk) && n == (psk ? 48u : 32u) && strlen(d) == 2 * n && fromHex(d, msg1, n);
+  if (ok) {
+    randomBytes(ePriv, 32);
+    if (nn) ok = kxRespond(nullptr, msg1, n, ePriv, msg2, keys);
+    else {
+      ok = false;
+      for (uint8_t i = 0; i < auth_.tokenCount() && !ok; i++) { uint8_t key[32]; pskOf(auth_.token(i).c_str(), key); ok = kxRespond(key, msg1, n, ePriv, msg2, keys); }
+    }
+  }
+  char method[9]; strncpy(method, m, 8); method[8] = 0;
+  if (!ok) {
+    send(c.slot, [&](JsonWriter& jw) { jw.beginObj(); jw.kv("t", "kx"); jw.kv("m", method); jw.key("ms"); jw.beginArr(); jw.str("nn"); jw.str("psk"); jw.endArr(); jw.endObj(); });
+    return false;
+  }
+  char hex[97]; toHex(msg2, 48, hex);
+  send(c.slot, [&](JsonWriter& jw) { jw.beginObj(); jw.kv("t", "kx"); jw.kv("m", method); jw.kv("d", hex); jw.endObj(); });
+  if (!c.used) return false;   // the transport reported the close while the answer went out
+  c.enc = new Enc(keys, psk);
+  return true;
+}
+#endif
 
 // ---- handshake ----------------------------------------------------------------
 void Core::sendHello(Client& c, bool ok, const char* nonce, uint32_t lock) {
@@ -136,6 +219,12 @@ void Core::sendHello(Client& c, bool ok, const char* nonce, uint32_t lock) {
 
 // Slots are the client limit: a transport that finds no free slot answers err 9 itself and closes.
 void Core::handleHello(Client& c, void* doc) {
+#ifndef ESPFACE_NO_ENC
+  if (!c.enc) {
+    if (DOC["kx"].is<JsonObject>()) { if (!startKx(c, doc)) return; }
+    else if (requireEnc_) return sendErr(c.slot, 11, "encryption required", "hello");
+  }
+#endif
   c.helloSeen = true;
   const char* kind = DOC["client"] | "app";
   c.isWeb = strcmp(kind, "web") == 0;
@@ -143,7 +232,7 @@ void Core::handleHello(Client& c, void* doc) {
   Ui& u = uiFor(c);
   bool needPin = u.hasPinOverride() ? u.pinOverride()[0] != 0 : auth_.hasPin();
   const char* tok = DOC["tok"];
-  if (!needPin || (tok && auth_.validToken(tok))) { sendHello(c, true, nullptr, 0); afterAuth(c); return; }
+  if (!needPin || (c.enc && c.enc->keyed) || (tok && auth_.validToken(tok))) { sendHello(c, true, nullptr, 0); afterAuth(c); return; }
   uint32_t lock = auth_.lockLeft(nowMs());
   if (lock) { c.hasNonce = false; sendHello(c, false, nullptr, lock); return; }
   auth_.makeNonce(c.nonce); c.hasNonce = true;
@@ -158,7 +247,9 @@ void Core::handleAuth(Client& c, void* doc) {
   if (pinOverride && !pinOverride[0]) return;  // open UI, cannot happen after hello ok
   const char* mac = DOC["mac"];
   uint8_t left = 0; uint32_t lock = 0;
-  bool ok = c.hasNonce && auth_.check(mac, c.nonce, id_.c_str(), pinOverride, nowMs(), left, lock);
+  Str bound = id_;
+  if (c.enc) bound += c.enc->h;   // the proof is tied to this key exchange
+  bool ok = c.hasNonce && auth_.check(mac, c.nonce, bound.c_str(), pinOverride, nowMs(), left, lock);
   c.hasNonce = false;
   if (ok) {
     Str tok = auth_.issueToken();
@@ -177,12 +268,12 @@ void Core::afterAuth(Client& c) {
   if (!c.authed) return;   // the transport reported the close while the ui streamed out
   sendFullUpd(c);
   if (!c.authed) return;
-  for (uint16_t i = 0; i < u.count() && c.authed; i++) if (u.at(i).ty == WType::Log) u.logHistory(i, [&](const Str& line) { if (!c.authed) return; FrameSink s(*c.tr, c.slot); s.write(line.c_str(), line.length()); s.end(); });
+  for (uint16_t i = 0; i < u.count() && c.authed; i++) if (u.at(i).ty == WType::Log) u.logHistory(i, [&](const Str& line) { if (!c.authed) return; FrameSink s(*c.tr, c.slot, c.enc); s.write(line.c_str(), line.length()); s.end(); });
   uint32_t now = nowMs();
   for (size_t i = 0; i < u.dialogs().size() && c.authed; i++) send(c.slot, [&](JsonWriter& jw) { u.writeDialog(jw, u.dialogs()[i], now); });
   if (!c.authed) return;
   c.ready = true;
-  if (onConnect_) onConnect_(ClientInfo{c.slot, c.tr ? c.tr->name() : "", c.isWeb, c.isHub});
+  if (onConnect_) onConnect_(infoOf(c));
 }
 
 void Core::sendFullUpd(Client& c) {

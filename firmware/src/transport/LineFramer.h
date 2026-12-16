@@ -29,6 +29,7 @@ class LineFramer {
   }
   // Valid until the next feed() that returns Line.
   const char* data() const { return buf_; }
+  char* data() { return buf_; }
   size_t len() const { return ready_; }
   void reset() { n_ = 0; ready_ = 0; over_ = false; }
 

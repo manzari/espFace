@@ -19,6 +19,7 @@ struct StreamIo {
 namespace espface {
 
 // One client over any byte stream (UART, USB CDC, BluetoothSerial): one JSON message per '\n' line.
+// A line starting with '~' is a sealed record in base64 (PROTOCOL.md 8.3).
 // The slot opens on the first valid line (or on begin() with setOpenOnBegin), closes on close(), idle timeout
 // or endSession(); a new hello line restarts the session.
 class StreamTransport : public Transport {
@@ -28,6 +29,7 @@ class StreamTransport : public Transport {
   void begin() override;
   void loop() override;
   bool sendFrame(uint8_t slot, const char* data, size_t len, bool first, bool last) override;
+  bool sendRecord(uint8_t slot, const uint8_t* rec, size_t len) override;
   void close(uint8_t slot) override;
   void setIdleTimeout(uint32_t ms) { idleMs_ = ms; }   // 0 = never (default)
   void setOpenOnBegin(bool on) { openOnBegin_ = on; }

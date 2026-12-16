@@ -1,5 +1,6 @@
 #include "StreamTransport.h"
 #include "../core/Core.h"
+#include "../util/Crypto.h"
 #include <stdio.h>
 
 namespace espface {
@@ -45,6 +46,12 @@ void StreamTransport::loop() {
       if (slot_ >= 0) core_->sendErr((uint8_t)slot_, 2, "message too large"); else rawErr(2, "message too large");
       continue;
     }
+    if (lf_.data()[0] == '~') {                  // a record; without a session there is nothing it could belong to
+      int n = slot_ >= 0 ? base64Decode(lf_.data() + 1, lf_.len() - 1, (uint8_t*)lf_.data()) : -1;
+      if (n > 0) core_->onBinary((uint8_t)slot_, (const uint8_t*)lf_.data(), (size_t)n);
+      if (closePending_) endSession();
+      continue;
+    }
     if (slot_ >= 0 && strstr(lf_.data(), "\"t\":\"hello\"")) endSession();   // a new client on the same wire
     if (!openSlot()) continue;
     core_->onMessage((uint8_t)slot_, lf_.data(), lf_.len());
@@ -57,6 +64,18 @@ bool StreamTransport::sendFrame(uint8_t slot, const char* data, size_t len, bool
   if ((int)slot != slot_) return false;
   if (len) io_.write((const uint8_t*)data, len);
   if (last) io_.write((const uint8_t*)"\n", 1);
+  return true;
+}
+
+bool StreamTransport::sendRecord(uint8_t slot, const uint8_t* rec, size_t len) {
+  if ((int)slot != slot_) return false;
+  char b[64];
+  io_.write((const uint8_t*)"~", 1);
+  for (size_t off = 0; off < len; off += 48) {   // 48 bytes are 64 characters, padding only at the very end
+    size_t n = base64Encode(rec + off, len - off < 48 ? len - off : 48, b);
+    io_.write((const uint8_t*)b, n);
+  }
+  io_.write((const uint8_t*)"\n", 1);
   return true;
 }
 

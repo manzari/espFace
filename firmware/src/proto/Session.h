@@ -1,6 +1,7 @@
 #pragma once
 #include "../core/Platform.h"
 #include "../sys/Store.h"
+#include "Enc.h"
 
 namespace espface {
 
@@ -22,8 +23,9 @@ struct Client {
   char nonce[33] = {0};
   uint32_t lastFlush = 0;
   uint32_t connectedAt = 0;
+  Enc* enc = nullptr;           // set once the session is encrypted (PROTOCOL.md 8)
 
-  void reset() { *this = Client(); }
+  void reset() { delete enc; *this = Client(); }
 };
 
 // PIN, lockout and session tokens. Tokens live in the store as t0..t7.
@@ -36,6 +38,8 @@ class Auth {
   bool hasPin() const { return pin_.length() > 0; }
   const Str& pin() const { return pin_; }
   bool validToken(const char* tok);
+  uint8_t tokenCount() const { return ntok_; }
+  const Str& token(uint8_t i) const { return tokens_[i]; }
   Str issueToken();
   void revoke();
   uint32_t lockLeft(uint32_t now) const;

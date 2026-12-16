@@ -19,6 +19,7 @@ class WsTransport : public Transport {
   void begin() override;
   void loop() override;
   bool sendFrame(uint8_t slot, const char* data, size_t len, bool first, bool last) override;
+  bool sendRecord(uint8_t slot, const uint8_t* rec, size_t len) override;
   void close(uint8_t slot) override;
   bool supportsBinary() const override { return true; }
   void setBootstrap(const char* html, size_t len, bool gzip) { html_ = html; htmlLen_ = len; htmlGz_ = gzip; }
@@ -39,6 +40,7 @@ class WsTransport : public Transport {
   QueueHandle_t q_ = nullptr;
   SemaphoreHandle_t mx_ = nullptr;
   bool sendRaw(int fd, httpd_ws_type_t type, const char* data, size_t len);
+  bool sendWs(uint8_t slot, httpd_ws_frame_t& f);
   int fds_[ESPFACE_MAX_CLIENTS];
   uint32_t lastRx_[ESPFACE_MAX_CLIENTS], lastPing_[ESPFACE_MAX_CLIENTS];
   uint16_t port_ = 80;

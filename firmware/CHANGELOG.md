@@ -11,6 +11,13 @@ Project-wide notes: https://git.hauptstadt.monster/manzari/espFace/src/branch/ma
   (507 bytes at MTU 512).
 
 ### Added
+- Encrypted channel (protocol v1 addition, PROTOCOL.md section 8). A client that asks for it in `hello` gets a
+  Noise handshake (X25519, ChaCha20-Poly1305, SHA-256) and every later frame sealed, on WebSocket, BLE and stream
+  transports alike, OTA data included. A reconnect is keyed with the session token, which is then never sent;
+  first pairing and devices without a PIN use an unauthenticated exchange. Older clients keep working in
+  plaintext. `face.requireEncryption()` refuses them (`err` 11) and switches the plain-http `POST /update` off.
+  `ClientInfo::encrypted` reports the kind of session to `onConnect`. `-DESPFACE_NO_ENC` builds without it.
+  Flash: about 7 KB (Minimal on esp32dev: 6804 bytes).
 - Hub hints: `.ha(deviceClass, stateClass)`, `.haCategory("config"|"diag")` and `.haHide()` on a widget, and the
   same calls on `ui.prop(id)`, send the new optional `ha` prop (protocol v1 addition). Automation hubs such as the
   Home Assistant integration use it for the entity's device class, state class and category, or create no entity;

@@ -28,6 +28,7 @@ class EspFace {
   void delay(uint32_t ms);
 
   EspFace& setPin(const char* pin, bool force = false) { core_.setPin(pin, force); return *this; }
+  EspFace& requireEncryption(bool on = true) { core_.setRequireEnc(on); return *this; }   // refuse clients that do not ask for the encrypted channel
   EspFace& setProject(const char* p) { core_.setProject(p); return *this; }
   EspFace& setIcon(const char* i) { core_.setIcon(i); return *this; }
   EspFace& setVersion(const char* v) { core_.setVersion(v); return *this; }
