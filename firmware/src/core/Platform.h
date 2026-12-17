@@ -47,6 +47,10 @@ namespace espface { using Str = std::string; }
 #ifndef ESPFACE_BLE_MAX_CONN
 #define ESPFACE_BLE_MAX_CONN 2
 #endif
+// Web origin besides the device's own page and localhost that may open the WebSocket: the hosted renderer. "" for none.
+#ifndef ESPFACE_RENDERER_ORIGIN
+#define ESPFACE_RENDERER_ORIGIN "https://r.espface.manzari.dev"
+#endif
 // -DESPFACE_NO_ENC builds without the encrypted channel (PROTOCOL.md 8): kx in hello is ignored, about 7 KB less flash.
 #define ESPFACE_PROTO_VERSION 1
 #define ESPFACE_LIB_VERSION "1.1.0"

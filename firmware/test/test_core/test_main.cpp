@@ -13,6 +13,7 @@
 #include "sys/Ota.h"
 #include "util/Hmac.h"
 #include "util/Crypto.h"
+#include "util/Origin.h"
 #include "proto/Enc.h"
 #include "transport/LineFramer.h"
 #include "transport/BleFramer.h"
@@ -231,6 +232,67 @@ void test_lockout_after_five_failures() {
   TEST_ASSERT_FALSE(h["ok"].as<bool>());
   TEST_ASSERT_TRUE(h["lock"].as<int>() > 0);
   TEST_ASSERT_FALSE(h["nonce"].is<const char*>());
+}
+
+void test_lockout_grows_and_starts_over() {
+  MemStore st; Auth a; a.begin(&st); a.setPin("1234");
+  const char* nonce = "00112233445566778899aabbccddeeff";
+  char good[65]; pinMac("1234", nonce, "a1b2c3", good);
+  const char* bad = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+  uint8_t left = 0; uint32_t lock = 0, now = 1000;
+  auto lockout = [&] { for (int i = 0; i < 5; i++) a.check(bad, nonce, "a1b2c3", nullptr, now, left, lock); return lock; };
+  const uint32_t want[] = {60, 120, 240, 480, 960, 1920, 3600, 3600};
+  for (uint32_t w : want) {
+    TEST_ASSERT_EQUAL_UINT32(w, lockout());
+    TEST_ASSERT_FALSE(a.check(good, nonce, "a1b2c3", nullptr, now + w * 1000 - 1, left, lock));   // still locked, even with the PIN
+    TEST_ASSERT_EQUAL_UINT32(1, lock);
+    now += w * 1000;
+  }
+  TEST_ASSERT_FALSE(a.check(bad, nonce, "a1b2c3", nullptr, now, left, lock));
+  TEST_ASSERT_EQUAL(4, left);
+  TEST_ASSERT_TRUE(a.check(good, nonce, "a1b2c3", nullptr, now, left, lock));                       // a correct PIN starts over
+  TEST_ASSERT_EQUAL_UINT32(60, lockout());
+  now += 60000;
+  TEST_ASSERT_EQUAL_UINT32(120, lockout());
+  now += 120000 + (uint32_t)Auth::LockForgetMs + 1;                                                 // so does a quiet period
+  TEST_ASSERT_EQUAL_UINT32(60, lockout());
+}
+
+void test_origin_rule() {
+  const char* list = "https://r.espface.manzari.dev\nhttp://Panel.example:8080";
+  TEST_ASSERT_TRUE(originAllowed(nullptr, "192.168.1.5", list));                    // app, hub, curl
+  TEST_ASSERT_TRUE(originAllowed("", "192.168.1.5", list));
+  TEST_ASSERT_TRUE(originAllowed("http://192.168.1.5", "192.168.1.5", list));       // the device's own page
+  TEST_ASSERT_TRUE(originAllowed("http://192.168.1.5:8080", "192.168.1.5:8080", list));
+  TEST_ASSERT_TRUE(originAllowed("http://Boiler.local", "boiler.local", list));
+  TEST_ASSERT_TRUE(originAllowed("http://boiler.local", "boiler.local:80", list));
+  TEST_ASSERT_TRUE(originAllowed("https://boiler.example", "boiler.example:443", list));
+  TEST_ASSERT_TRUE(originAllowed("http://captive.apple.com", "captive.apple.com", list));   // captive portal probe
+  TEST_ASSERT_TRUE(originAllowed("http://localhost:5173", "192.168.1.5", list));
+  TEST_ASSERT_TRUE(originAllowed("http://127.0.0.1", "192.168.1.5", list));
+  TEST_ASSERT_TRUE(originAllowed("http://[::1]:8081", "192.168.1.5", list));
+  TEST_ASSERT_TRUE(originAllowed("https://r.espface.manzari.dev", "192.168.1.5", list));
+  TEST_ASSERT_TRUE(originAllowed("http://panel.example:8080", "192.168.1.5", list));
+  TEST_ASSERT_FALSE(originAllowed("https://evil.example", "192.168.1.5", list));
+  TEST_ASSERT_FALSE(originAllowed("http://192.168.1.6", "192.168.1.5", list));
+  TEST_ASSERT_FALSE(originAllowed("http://192.168.1.5:81", "192.168.1.5", list));
+  TEST_ASSERT_FALSE(originAllowed("http://192.168.1.5", "192.168.1.5:8080", list));
+  TEST_ASSERT_FALSE(originAllowed("http://panel.example", "192.168.1.5", list));    // other port than the listed one
+  TEST_ASSERT_FALSE(originAllowed("https://r.espface.manzari.dev.evil.example", "192.168.1.5", list));
+  TEST_ASSERT_FALSE(originAllowed("http://localhost.evil.example", "192.168.1.5", list));
+  TEST_ASSERT_FALSE(originAllowed("null", "192.168.1.5", list));                    // file:// and sandboxed pages
+  TEST_ASSERT_FALSE(originAllowed("file://", "192.168.1.5", list));
+  TEST_ASSERT_FALSE(originAllowed("http://", "", list));
+  TEST_ASSERT_FALSE(originAllowed("http://192.168.1.5", nullptr, list));
+  TEST_ASSERT_FALSE(originAllowed("https://evil.example", "192.168.1.5", ""));
+  TEST_ASSERT_TRUE(originAllowed("https://evil.example", "192.168.1.5", "https://a.example\n*"));
+  TEST_ASSERT_TRUE(originAllowed("null", "192.168.1.5", "*"));
+  Core core;                                                                        // the hosted renderer is listed by default
+  TEST_ASSERT_TRUE(core.originAllowed(ESPFACE_RENDERER_ORIGIN, "192.168.1.5"));
+  TEST_ASSERT_FALSE(core.originAllowed("https://panel.example", "192.168.1.5"));
+  core.allowOrigin("https://panel.example");
+  TEST_ASSERT_TRUE(core.originAllowed("https://panel.example", "192.168.1.5"));
+  TEST_ASSERT_TRUE(core.originAllowed(ESPFACE_RENDERER_ORIGIN, "192.168.1.5"));
 }
 
 void test_set_validation_callbacks_and_bind() {
@@ -1468,6 +1530,16 @@ void test_unauthenticated_client_timeout() {
   TEST_ASSERT_EQUAL(3, s.io.last()["code"].as<int>());
 }
 
+// A session stamped a moment after the loop read the clock is new, not 49 days old.
+void test_auth_timeout_spares_a_session_opened_in_this_loop() {
+  MultiRig r("1234");
+  int fresh = r.connect();
+  r.core.client((uint8_t)fresh)->connectedAt = nowMs() + 50;
+  r.core.loop();
+  TEST_ASSERT_EQUAL(0, r.tr.closed.size());
+  TEST_ASSERT_TRUE(r.core.client((uint8_t)fresh)->used);
+}
+
 void test_token_reuse_from_two_clients_at_once() {
   MultiRig r("1234"); r.core.ui().sw("a", "A");
   int a = r.connect(); Str tok = r.auth(a, "1234");
@@ -2125,6 +2197,8 @@ int main() {
   RUN_TEST(test_hello_without_pin_sends_ui_and_upd);
   RUN_TEST(test_pin_flow_wrong_then_right_then_token);
   RUN_TEST(test_lockout_after_five_failures);
+  RUN_TEST(test_lockout_grows_and_starts_over);
+  RUN_TEST(test_origin_rule);
   RUN_TEST(test_set_validation_callbacks_and_bind);
   RUN_TEST(test_events_hold_and_click);
   RUN_TEST(test_persist_restores_value);
@@ -2158,6 +2232,7 @@ int main() {
   RUN_TEST(test_hub_client_kind);
   RUN_TEST(test_fifth_client_across_two_transports_and_revoke);
   RUN_TEST(test_unauthenticated_client_timeout);
+  RUN_TEST(test_auth_timeout_spares_a_session_opened_in_this_loop);
   RUN_TEST(test_token_reuse_from_two_clients_at_once);
   RUN_TEST(test_dialog_any_client_answers_late_joiner_other_ui);
   RUN_TEST(test_client_disconnects_mid_ui_stream);

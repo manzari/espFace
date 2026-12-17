@@ -8,6 +8,10 @@
 
 namespace espface {
 
+class Core;
+// False for a request from a web page of an origin the device does not accept (util/Origin.h).
+bool httpOriginOk(httpd_req_t* req, const Core& core);
+
 // WebSocket transport on ESP-IDF esp_http_server. Also serves the bootstrap page, captive-portal probes and the
 // gzipped renderer from flash at /r/1/app.js and /r/1/app.css (web/embed.h, ETag revalidated).
 // Half-dead sockets: a ping every ESPFACE_WS_PING_MS, a client silent for ESPFACE_WS_IDLE_MS is closed.

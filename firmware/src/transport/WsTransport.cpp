@@ -55,12 +55,25 @@ void WsTransport::post(EvType t, int fd, uint8_t* data, size_t len) {
   if (xQueueSend(q_, &e, pdMS_TO_TICKS(50)) != pdTRUE && data) free(data);
 }
 
+bool httpOriginOk(httpd_req_t* req, const Core& core) {
+  char origin[128], host[128] = "";
+  esp_err_t e = httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof origin);
+  if (e == ESP_ERR_NOT_FOUND) return true;
+  httpd_req_get_hdr_value_str(req, "Host", host, sizeof host);
+  if (e == ESP_OK && core.originAllowed(origin, host)) return true;
+  logf("refused web origin %s, see allowOrigin()", e == ESP_OK ? origin : "(too long)");
+  return false;
+}
+
 int WsTransport::slotOf(int fd) const { for (int i = 0; i < ESPFACE_MAX_CLIENTS; i++) if (fds_[i] == fd) return i; return -1; }
 
 esp_err_t WsTransport::wsHandler(httpd_req_t* req) {
   WsTransport* self = (WsTransport*)req->user_ctx;
   int fd = httpd_req_to_sockfd(req);
-  if (req->method == HTTP_GET) { self->post(Open, fd); return ESP_OK; }
+  if (req->method == HTTP_GET) {   // the upgrade is answered already; an error here closes the socket
+    if (!httpOriginOk(req, *self->core_)) return ESP_FAIL;
+    self->post(Open, fd); return ESP_OK;
+  }
   httpd_ws_frame_t f = {};
   if (httpd_ws_recv_frame(req, &f, 0) != ESP_OK) return ESP_FAIL;
   if (f.type == HTTPD_WS_TYPE_PING || f.type == HTTPD_WS_TYPE_PONG || f.type == HTTPD_WS_TYPE_CLOSE) {

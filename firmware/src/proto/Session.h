@@ -28,10 +28,11 @@ struct Client {
   void reset() { delete enc; *this = Client(); }
 };
 
-// PIN, lockout and session tokens. Tokens live in the store as t0..t7.
+// PIN, lockout and session tokens. Tokens live in the store as t0..t7. Each lockout in a row lasts twice as long,
+// up to LockMaxSeconds; a correct PIN or LockForgetMs without a wrong one starts over at LockSeconds.
 class Auth {
  public:
-  enum { MaxTokens = 8, LockAfter = 5, LockSeconds = 60 };
+  enum { MaxTokens = 8, LockAfter = 5, LockSeconds = 60, LockMaxSeconds = 3600, LockForgetMs = 6 * 3600 * 1000 };
   void begin(Store* store);
   void setPin(const char* pin, bool force = false);   // sketch-level; a PIN set at runtime wins unless force
   bool setPinRuntime(const char* pin);                  // from sys pin.set; clears tokens
@@ -51,8 +52,8 @@ class Auth {
   void loadTokens();
   Store* store_ = nullptr;
   Str pin_;
-  uint8_t failed_ = 0;
-  uint32_t lockUntil_ = 0;
+  uint8_t failed_ = 0, lockLevel_ = 0;
+  uint32_t lockUntil_ = 0, lastFail_ = 0;
   Str tokens_[MaxTokens];
   uint8_t ntok_ = 0;
 };

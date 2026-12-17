@@ -73,8 +73,16 @@ bool Auth::check(const char* mac, const char* nonce, const char* deviceId, const
   char expect[65];
   pinMac(pin, nonce, deviceId, expect);
   bool ok = mac && strlen(mac) == 64 && constantTimeEq(mac, expect, 64);
-  if (ok) { failed_ = 0; return true; }
-  if (++failed_ >= LockAfter) { failed_ = 0; lockUntil_ = now + LockSeconds * 1000UL; lock = LockSeconds; return false; }
+  if (ok) { failed_ = 0; lockLevel_ = 0; return true; }
+  if (lockLevel_ && (uint32_t)(now - lastFail_) > (uint32_t)LockForgetMs) lockLevel_ = 0;
+  lastFail_ = now;
+  if (++failed_ >= LockAfter) {
+    failed_ = 0;
+    lock = (uint32_t)LockSeconds << lockLevel_;
+    if (lock >= LockMaxSeconds) lock = LockMaxSeconds; else lockLevel_++;
+    lockUntil_ = now + lock * 1000UL;
+    return false;
+  }
   left = LockAfter - failed_;
   return false;
 }

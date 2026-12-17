@@ -1,5 +1,6 @@
 #include "Core.h"
 #include <ArduinoJson.h>
+#include "../util/Origin.h"
 
 namespace espface {
 
@@ -23,6 +24,9 @@ static Value toValue(JsonVariantConst v) {
 
 Core::Core() { uis_.push_back(new Ui("main")); for (uint8_t i = 0; i < ESPFACE_MAX_CLIENTS; i++) clients_[i].slot = i; }
 Core::~Core() { for (auto u : uis_) delete u; for (auto& c : clients_) delete c.enc; }
+
+void Core::allowOrigin(const char* origin) { if (origin && origin[0]) { if (origins_.length()) origins_ += '\n'; origins_ += origin; } }
+bool Core::originAllowed(const char* origin, const char* host) const { return espface::originAllowed(origin, host, origins_.c_str()); }
 
 void Core::begin(const char* name, Store* store) {
   name_ = name; store_ = store; fw_ = fw_.length() ? fw_ : "0.0.0";
@@ -391,14 +395,14 @@ void Core::requestReboot(RebootReason r, uint32_t delayMs) {
 }
 
 void Core::loop() {
-  uint32_t now = nowMs();
   for (auto t : trs_) t->loop();
+  uint32_t now = nowMs();   // after the transports: a session they just opened must not be stamped later than this
   for (auto u : uis_) u->loop(now);
   if (timeValid_ && (!clockAt_ || (uint32_t)(now - clockAt_) >= 60000u)) { clockAt_ = now ? now : 1; for (auto u : uis_) u->tickClocks(time()); }
   for (auto& c : clients_) {
     if (!c.used) continue;
     if (c.authed) { if ((uint32_t)(now - c.lastFlush) >= ESPFACE_FLUSH_MS) flush(c); continue; }
-    if ((uint32_t)(now - c.connectedAt) >= ESPFACE_AUTH_TIMEOUT_MS) {   // never authenticated: free the slot
+    if ((int32_t)(now - c.connectedAt) >= (int32_t)ESPFACE_AUTH_TIMEOUT_MS) {   // never authenticated: free the slot
       c.connectedAt = now;
       sendErr(c.slot, 3, "auth timeout", "hello");
       if (c.tr) c.tr->close(c.slot);

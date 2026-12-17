@@ -46,6 +46,8 @@ class Core : public UiHost {
   Auth& auth() { return auth_; }
   void setRequireEnc(bool on) { requireEnc_ = on; }   // refuse plaintext sessions with err 11
   bool requireEnc() const { return requireEnc_; }
+  void allowOrigin(const char* origin);              // one more web origin for the http server; "*" allows all
+  bool originAllowed(const char* origin, const char* host) const;
 
   // uis and transports
   Ui& ui() { return *uis_[0]; }
@@ -128,6 +130,7 @@ class Core : public UiHost {
   bool begun_ = false;
   bool rebootPending_ = false;
   bool requireEnc_ = false;
+  Str origins_ = ESPFACE_RENDERER_ORIGIN;
   uint32_t rebootAt_ = 0;
   RebootReason rebootReason_ = RebootReason::Sketch;
   bool timeValid_ = false, timeAuthoritative_ = false;
