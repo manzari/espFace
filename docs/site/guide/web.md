@@ -57,6 +57,7 @@ Device pages are served over http, an insecure context where `crypto.subtle` doe
 2. Set the domain on the service. Coolify fills `SERVICE_FQDN_RENDERER_80` from it. No ports are published; Traefik terminates TLS and proxies to port 80.
 3. Deploy. The container is healthy when `GET /healthz` answers `ok`.
 4. Open devices through `https://your.host/connect/?host=<host:port>`.
+5. In each sketch, call `face.allowOrigin("https://your.host")`. A device only accepts web pages from itself, from localhost and from `https://r.espface.manzari.dev` otherwise, and the page would stay on "Connection lost". See [Security model](/guide/security#web-pages-from-other-sites).
 
 The image builds with `npm ci && npm run build` inside Docker, so nothing is built on the host.
 

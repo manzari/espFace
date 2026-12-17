@@ -23,7 +23,7 @@ Each device becomes one config entry, identified by the device id from `hello`. 
 
 If the device has a PIN, the flow asks for it once. Home Assistant computes the HMAC from the device's nonce, receives a session token and stores only the token in the config entry. The PIN itself is not stored.
 
-A wrong PIN shows the number of attempts left. After five wrong attempts the device refuses PINs for 60 seconds and the form shows the remaining seconds.
+A wrong PIN shows the number of attempts left. After five wrong attempts the device refuses PINs for 60 seconds and the form shows the remaining seconds. Each further lockout in a row lasts twice as long, up to one hour.
 
 Tokens do not expire. A PIN change on the device (`sys pin.set`) or `sys revoke` deletes all tokens; Home Assistant then shows a reauthentication request for the entry. Enter the PIN again there. The integration does not retry with the old token in a loop.
 

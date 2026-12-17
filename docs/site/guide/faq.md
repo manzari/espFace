@@ -28,7 +28,11 @@ The stored token no longer matches: someone revoked all tokens, or changed the P
 
 ## Locked out
 
-Five wrong PINs lock the device for 60 seconds. The dialog shows a countdown. Wait for it to run out, then enter the correct PIN.
+Five wrong PINs lock the device for 60 seconds. The dialog shows a countdown. Wait for it to run out, then enter the correct PIN. Every further lockout in a row lasts twice as long, up to one hour; a correct PIN, six quiet hours or a reboot start over at 60 seconds.
+
+## A web page on another host cannot connect
+
+The page stays on "Connection lost, reconnecting" and the device logs `refused web origin ...`. The device only accepts its own page, pages on localhost and the hosted renderer. Add the origin of your page in the sketch: `face.allowOrigin("https://your.host")`. See [Security model](/guide/security#web-pages-from-other-sites).
 
 ## Port 80 is taken
 

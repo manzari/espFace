@@ -200,7 +200,7 @@ Checklist. Codemagic builds, signs and uploads, so only the steps that say so ne
 4. Add the build to TestFlight and smoke test on a device: WiFi device via mDNS, BLE device, QR scan, PIN pairing, OTA push.
 5. App Store Connect → App Privacy: "Data Not Collected". On a Mac, Xcode Organizer → Generate Privacy Report cross-checks `PrivacyInfo.xcprivacy`.
 6. Listing: name espFace, subtitle "ESP32 control panel, no cloud", description from `full_description.txt` (drop the Android-only USB/Bluetooth Classic parts: iOS supports WiFi and BLE only), keywords `esp32,iot,ble,arduino,dashboard,maker`, category Utilities (secondary Developer Tools), support URL https://git.hauptstadt.monster/manzari/espFace/issues, privacy URL above, screenshots 6.9" (1320×2868) and 6.5" taken on the Mac simulator.
-7. Export compliance is answered by `ITSAppUsesNonExemptEncryption`. Review notes: explain that the app needs an espFace device; offer the fake device (`tools/fake-device`, docs "Fake device") or a demo video.
+7. Export compliance is answered by `ITSAppUsesNonExemptEncryption`. **[decision]** That key is `false` with the reason "HMAC-SHA256 for authentication only, OS TLS". Since the encrypted channel the app carries its own X25519 and ChaCha20-Poly1305 (`lib/core/proto/enc.dart`) and encrypts device traffic with them, so that reason no longer describes the app. Decide before the next upload whether an exemption still applies; `Info.plist` has not been changed. Review notes: explain that the app needs an espFace device; offer the fake device (`tools/fake-device`, docs "Fake device") or a demo video.
 8. Submit for review in App Store Connect; `ios-release` never submits a build itself.
 
 ## Decisions for the owner
