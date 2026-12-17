@@ -53,7 +53,7 @@ namespace espface { using Str = std::string; }
 #endif
 // -DESPFACE_NO_ENC builds without the encrypted channel (PROTOCOL.md 8): kx in hello is ignored, about 7 KB less flash.
 #define ESPFACE_PROTO_VERSION 1
-#define ESPFACE_LIB_VERSION "1.1.0"
+#define ESPFACE_LIB_VERSION "1.2.0"
 
 namespace espface {
 

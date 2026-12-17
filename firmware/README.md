@@ -155,16 +155,16 @@ Examples: `Minimal` (gauge + switch), `FullDemo` (every widget, PIN, OTA, NTP, n
 
 Per-board flags, options and platform live in `tools/boards/`; examples that need a radio list their boards in `examples/<name>/boards`. The ESP32-C6 CI job may fail without failing the pipeline because it depends on the pioarduino fork.
 
-**Footprint** (flash / static RAM deltas against the baseline sketch, `tools/ci-build.sh`, 2026-10-31; every example includes the embedded renderer, about 59 KB). CI fails when Minimal on esp32dev exceeds `footprint.budget` (current + 5 %).
+**Footprint** (flash / static RAM deltas against the baseline sketch, `tools/ci-build.sh`, 2026-12-17; every example includes the embedded renderer, about 62 KB). CI fails when Minimal on esp32dev exceeds `footprint.budget` (129750 bytes, 2 % above the current 127272).
 
 | Example | esp32dev | esp32-s3 | esp32-s2 | esp32-c3 | esp32-c6 |
 |---|---|---|---|---|---|
-| Minimal | 116.6 KB / 1.1 KB | 114.1 KB / 1.2 KB | 129.6 KB / 1.4 KB | 111.7 KB / 1.1 KB | 111.0 KB / 1.1 KB |
-| SerialOnly | 144.3 KB / 1.1 KB | 142.4 KB / 1.2 KB | 157.3 KB / 1.4 KB | 138.7 KB / 1.1 KB | 123.3 KB / 1.1 KB |
-| Notify | 299.6 KB / 3.2 KB | 295.4 KB / 2.3 KB | 296.8 KB / 2.2 KB | 295.5 KB / 2.2 KB | 254.8 KB / 3.1 KB |
-| FullDemo | 326.3 KB / 3.5 KB | 322.2 KB / 2.5 KB | 336.7 KB / 2.7 KB | 323.5 KB / 2.5 KB | 285.1 KB / 3.3 KB |
-| BleOnly | 384.0 KB / 12.0 KB | 322.4 KB / 8.7 KB | – | 338.4 KB / 8.7 KB | 446.7 KB / 7.9 KB |
-| Provisioning | 384.3 KB / 12.0 KB | 298.7 KB / 8.7 KB | – | 316.8 KB / 8.7 KB | 439.7 KB / 7.9 KB |
-| BtClassic | 871.4 KB / 14.7 KB | – | – | – | – |
+| Minimal | 127.3 KB / 1.2 KB | 124.9 KB / 1.2 KB | 140.6 KB / 1.4 KB | 123.7 KB / 1.2 KB | 123.0 KB / 1.2 KB |
+| SerialOnly | 155.6 KB / 1.2 KB | 153.9 KB / 1.2 KB | 168.9 KB / 1.4 KB | 151.5 KB / 1.2 KB | 136.0 KB / 1.2 KB |
+| Notify | 310.2 KB / 3.3 KB | 306.2 KB / 2.3 KB | 307.7 KB / 2.3 KB | 307.4 KB / 2.3 KB | 266.7 KB / 3.1 KB |
+| FullDemo | 337.8 KB / 3.5 KB | 333.7 KB / 2.6 KB | 348.6 KB / 2.8 KB | 336.4 KB / 2.5 KB | 297.9 KB / 3.4 KB |
+| BleOnly | 394.7 KB / 12.1 KB | 333.1 KB / 8.7 KB | – | 350.4 KB / 8.7 KB | 458.7 KB / 7.9 KB |
+| Provisioning | 395.1 KB / 12.1 KB | 309.6 KB / 8.7 KB | – | 328.8 KB / 8.8 KB | 451.7 KB / 8.0 KB |
+| BtClassic | 882.6 KB / 14.8 KB | – | – | – | – |
 
 Trimming in phase 6: the library is compiled with `-fno-exceptions` (PlatformIO, via `library.json`; about 16.5 KB on esp32dev; sketch callbacks must not throw through the library) and no longer links the ArduinoJson serializer (2.6 KB). Minimal on esp32dev went from 75.8 KB to 56.6 KB. `ARDUINOJSON_USE_DOUBLE=0`/`USE_LONG_LONG=0` would save another 2 KB but change number parsing and were left out; RTTI is already off in the Arduino core; `std::function` stays (replacing it would change the callback API).

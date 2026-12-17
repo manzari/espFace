@@ -10,6 +10,8 @@ the mobile app's store notes in `apps/mobile/`.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
 ### Protocol
 - Optional common widget prop `ha` with `dc`, `sc`, `cat` and `hide`: a hint that tells an automation hub which
   device class, state class and entity category a widget maps to, or to create no entity for it. Drawing clients
@@ -22,6 +24,7 @@ the mobile app's store notes in `apps/mobile/`.
   sent. `err` 11 "encryption required". Devices and clients without the channel keep working with each other and
   with the new ones. Test vectors for the primitives, both handshakes and the records are in
   `protocol/enc/vectors.json`, generated and checked by `protocol/enc/gen.mjs`.
+- The PIN lockout may grow: 60 s is the first one, and `lock` reports whatever the device chose.
 
 ### Firmware
 - Fixed: BLE packets fit the ATT value limit (payload MTU-5 instead of MTU-3). A full packet was 2 bytes longer
@@ -36,6 +39,14 @@ the mobile app's store notes in `apps/mobile/`.
   plaintext; `face.requireEncryption()` refuses them and switches the plain-http `POST /update` off.
   `ClientInfo::encrypted` tells which kind a session is. About 7 KB of flash, and `-DESPFACE_NO_ENC` leaves it
   out. The footprint budget of the Minimal example went from 122383 to 129750 bytes for it.
+- Web origin check. The WebSocket upgrade and `POST /update` are refused for a web page that is not the device's
+  own, on localhost, or the hosted renderer, so a web site open in a browser on the same network can no longer
+  talk to the device. `face.allowOrigin()` adds origins, `"*"` turns the check off. Clients that are not browsers
+  are not affected. **A self-hosted renderer page now needs `face.allowOrigin("https://your.host")` in the sketch.**
+- The PIN lockout grows: each further lockout in a row lasts twice as long, from 60 s up to one hour. A correct
+  PIN or six hours without a wrong answer start over.
+- Fixed: a session opened in the same `loop()` pass in which the millisecond counter ticked was closed at once
+  with "auth timeout". It hit the first connection to a PIN device now and then, on every transport.
 
 ### Web renderer
 - Encrypted channel, with X25519 and ChaCha20-Poly1305 in the bundle (about 2 KB gzipped) because device pages are
@@ -53,6 +64,7 @@ the mobile app's store notes in `apps/mobile/`.
 - Some demo widgets carry `ha` hints, and `prop` passes `ha` through.
 - Reference implementation of the encrypted channel, on by default. `--no-enc` behaves like a device without it,
   `--require-enc` refuses plaintext clients. `--drop-every` does not count the `kx` answer.
+- The PIN lockout grows like the firmware's.
 
 ### Home Assistant
 - Entities for more widgets: `flags` (a switch per option), `color` (RGB light), `datetime` (datetime, date or
@@ -139,6 +151,7 @@ First public release. Protocol v1 is stable; the hosted web renderer at `/r/1/` 
 - Documentation site (`docs/site/`, VitePress) with guides, widget catalogue and generated API reference.
 - Forgejo Actions CI for protocol, firmware (native + chip matrix), web, docs and app; tag-triggered release workflow.
 
-[Unreleased]: https://git.hauptstadt.monster/manzari/espFace/compare/v1.1.0...main
+[Unreleased]: https://git.hauptstadt.monster/manzari/espFace/compare/v1.2.0...main
+[1.2.0]: https://git.hauptstadt.monster/manzari/espFace/compare/v1.1.0...v1.2.0
 [1.1.0]: https://git.hauptstadt.monster/manzari/espFace/releases/tag/v1.1.0
 [1.0.0]: https://git.hauptstadt.monster/manzari/espFace/releases/tag/v1.0.0

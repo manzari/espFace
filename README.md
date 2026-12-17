@@ -68,7 +68,7 @@ Flash it, open the espFace app or `http://<device-ip>/` in a browser, enter the 
 - **PIN pairing and encryption without TLS.** An HMAC-SHA256 challenge-response keeps the PIN off the wire, and a Noise key exchange encrypts the session on every transport. Clients get a session token per device, and five wrong tries lock pairing out.
 - **System pages included.** WiFi provisioning with a captive portal, firmware updates over the air, NTP, ntfy notifications, device info, reboot and PIN change.
 - **No cloud, no account.** The phone talks straight to the device. No server in between, no sign-up, no analytics, no ads.
-- **Small.** The `Minimal` example adds about 117 KB of flash and 1.1 KB of static RAM on an ESP32, renderer included.
+- **Small.** The `Minimal` example adds about 127 KB of flash and 1.2 KB of static RAM on an ESP32, renderer included.
 
 ## Widgets
 
@@ -235,7 +235,7 @@ The images in `promo/images` are generated: `apps/mobile/scripts/promo-shots.sh`
 
 ## Status
 
-Version 1.1.0. Protocol v1 is stable and the renderer path `/r/1/` is frozen ([`web/RENDERER-VERSIONING.md`](web/RENDERER-VERSIONING.md)). All components share one version number. The ESP32, S2, S3, C3 and C6 builds are compile-checked in CI; not every chip has been tested on hardware.
+Version 1.2.0. Protocol v1 is stable and the renderer path `/r/1/` is frozen ([`web/RENDERER-VERSIONING.md`](web/RENDERER-VERSIONING.md)). All components share one version number. The ESP32, S2, S3, C3 and C6 builds are compile-checked in CI; not every chip has been tested on hardware.
 
 ## License
 

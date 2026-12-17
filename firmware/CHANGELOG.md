@@ -5,10 +5,14 @@ Project-wide notes: https://git.hauptstadt.monster/manzari/espFace/src/branch/ma
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
 ### Fixed
 - BLE packets fit the ATT value limit (payload MTU-5 instead of MTU-3). A full packet was 2 bytes longer than a
   notification can carry and NimBLE truncates it, which corrupted a device message longer than one packet
   (507 bytes at MTU 512).
+- A session opened in the same `loop()` pass in which the millisecond counter ticked was closed at once with
+  "auth timeout". It hit the first connection to a PIN device now and then, on every transport.
 
 ### Added
 - Encrypted channel (protocol v1 addition, PROTOCOL.md section 8). A client that asks for it in `hello` gets a
@@ -22,6 +26,15 @@ Project-wide notes: https://git.hauptstadt.monster/manzari/espFace/src/branch/ma
   same calls on `ui.prop(id)`, send the new optional `ha` prop (protocol v1 addition). Automation hubs such as the
   Home Assistant integration use it for the entity's device class, state class and category, or create no entity;
   the apps and the web renderer ignore it.
+- `face.allowOrigin(origin)`: one more web origin that may open the WebSocket and use `POST /update`.
+
+### Changed
+- Web origin check: the WebSocket upgrade and `POST /update` are refused for a web page that is not the device's
+  own, on localhost, or the hosted renderer (`ESPFACE_RENDERER_ORIGIN`). A web site open in a browser on the same
+  network can no longer talk to the device. Clients that are not browsers are not affected. A self-hosted renderer
+  page needs `face.allowOrigin("https://your.host")`; `"*"` turns the check off.
+- The PIN lockout grows: each further lockout in a row lasts twice as long, from 60 s up to one hour. A correct
+  PIN or six hours without a wrong answer start over.
 
 ## [1.1.0] - 2026-12-02
 
