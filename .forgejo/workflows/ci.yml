@@ -57,11 +57,24 @@ jobs:
         with: { name: footprint-esp32dev, path: firmware }
       - run: cd firmware && sh tools/footprint-check.sh footprint-esp32dev.md footprint.budget
 
+  # The Swift source of the app's iOS crypto path, built for Linux against swift-crypto; the flutter job tests on it.
+  oscrypto:
+    runs-on: docker
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh apps/mobile/packages/espface_oscrypto/tool/linux-build.sh "$PWD/oscrypto"
+      - uses: actions/upload-artifact@v4
+        with: { name: oscrypto-linux, path: oscrypto/lib }
+
   flutter:
     runs-on: docker
     container: ghcr.io/cirruslabs/flutter:3.44.0
+    needs: oscrypto
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: oscrypto-linux, path: apps/mobile/build/oscrypto/lib }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: |
@@ -89,6 +102,12 @@ jobs:
           cd apps/mobile && ESPFACE_FAKE_WS_DROP=ws://localhost:18081/ws ESPFACE_FAKE_WS_SLOW=ws://localhost:18082/ws \
             ESPFACE_FAKE_WS_HUGE=ws://localhost:18083/ws ESPFACE_FAKE_WS_BUSY=ws://localhost:18084/ws \
             ESPFACE_FAKE_WS_FLAKY=ws://localhost:18085/ws flutter test test/integration/hardening_test.dart
+      # Once more on the system primitives (Swift through dart:ffi) instead of the Dart ones.
+      - run: |
+          cd apps/mobile && L=$PWD/build/oscrypto/lib && export ESPFACE_OSCRYPTO_LIB=$L/libespface_oscrypto.so LD_LIBRARY_PATH=$L
+          flutter test
+          ESPFACE_FAKE_WS=ws://localhost:18080/ws ESPFACE_FAKE_WS_NOENC=ws://localhost:18086/ws \
+            ESPFACE_FAKE_WS_REQENC=ws://localhost:18087/ws flutter test test/integration/fake_device_test.dart
       - run: cd apps/mobile && flutter build apk --debug && ls -la build/app/outputs/flutter-apk/app-debug.apk
       - uses: actions/upload-artifact@v4
         with: { name: app-debug.apk, path: apps/mobile/build/app/outputs/flutter-apk/app-debug.apk }
