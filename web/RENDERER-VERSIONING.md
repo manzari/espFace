@@ -34,7 +34,7 @@ support:
 
 - `test/freeze.test.ts`: all 30 widget types from `protocol/PROTOCOL.md` section 5.2 have a renderer component (layout
   types build pages, groups and rows); every d2c message type in the v1 schema has a vector that decodes and is handled
-  by the store (`auth` by the session); the client can still build every c2d message type.
+  by the store (`auth` and `kx` by the session); the client can still build every c2d message type.
 - `scripts/freeze-check.mjs` on the built `dist/`: `r/1/app.js`, `r/1/app.css`, `connect/index.html` and `index.html`
   exist, and every widget and message type name is still present in the bundle.
 

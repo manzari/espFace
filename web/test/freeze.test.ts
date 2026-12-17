@@ -34,7 +34,7 @@ describe("protocol v1 widget types", () => {
 describe("protocol v1 messages", () => {
   const d2c = msgTypes("d2c");
   it("schema defines the v1 message sets", () => {
-    expect(d2c.sort()).toEqual(["auth", "dlg", "err", "hello", "log", "prop", "pts", "sys", "toast", "ui", "upd"]);
+    expect(d2c.sort()).toEqual(["auth", "dlg", "err", "hello", "kx", "log", "prop", "pts", "sys", "toast", "ui", "upd"]);
     expect(msgTypes("c2d").sort()).toEqual(["auth", "dlg", "ev", "hello", "page", "set", "sys", "time"]);
   });
   it("the client can build every c2d type", () => {
@@ -56,8 +56,8 @@ describe("protocol v1 messages", () => {
         s.emit = (k: string) => { emitted++; orig(k); };
         expect(() => s.apply(m!)).not.toThrow();
       }
-      // auth replies are handled by Session.onAuth, not the store; some vectors (empty upd, dlg close) are no-ops
-      if (t !== "auth") expect(emitted).toBeGreaterThan(0);
+      // auth and kx are handled by the Session (onAuth, onKx), not the store; some vectors (empty upd, dlg close) are no-ops
+      if (t !== "auth" && t !== "kx") expect(emitted).toBeGreaterThan(0);
     });
   }
 });
