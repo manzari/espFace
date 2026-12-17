@@ -71,6 +71,21 @@ In an encrypted session the token is never sent again after pairing: it keys the
 
 Five wrong answers trigger a 60 second lockout. The device then refuses `auth` and reports the remaining seconds in `lock`, also in a `hello` during the lockout. Clients show a live countdown.
 
+Each further lockout in a row lasts twice as long: 2, 4, 8, 16 and 32 minutes, then one hour each. A correct PIN, or six hours without a wrong answer, start over at 60 seconds. Guessing a 4-digit PIN over the network then takes about 80 days at worst instead of 33 hours. Clients that reconnect with their token are not affected by a lockout.
+
+## Web pages from other sites
+
+A WebSocket is not covered by the browser's same-origin rule: any web page can try to open `ws://<device>/ws`. The device therefore checks the `Origin` header a browser sends. It accepts
+
+- its own page, where the origin host equals the `Host` header (this includes the captive portal),
+- pages on `localhost`, which come from the user's own machine,
+- the hosted renderer `https://r.espface.manzari.dev` (compile-time option `ESPFACE_RENDERER_ORIGIN`),
+- origins added with `face.allowOrigin("https://panel.example")`.
+
+Any other page gets its socket closed before a message is read, and `POST /update` answers 403 to it. The app, Home Assistant, `curl` and other clients that are not browsers send no origin and are not affected. `face.allowOrigin("*")` turns the check off.
+
+The check does not stop DNS rebinding, where a foreign page makes its own host name resolve to the device: origin and `Host` then match. Many routers block that. A PIN stops it in any case.
+
 ## Per-UI PIN
 
 Each UI can have its own PIN: `ui.pin("")` makes a UI open, `ui.pin("9999")` sets another one, and `face.setPin()` applies to the default UI. A common setup is an open provisioning UI on BLE and a PIN-protected main UI on WiFi. See [Concepts](/guide/concepts).
@@ -100,7 +115,7 @@ The PIN is never sent in either case. A short PIN can be guessed offline from a 
 ## Recommendations
 
 - Use a PIN on every device that does something physical.
-- Call `face.requireEncryption()` once every client you use is newer than 1.1.0.
+- Call `face.requireEncryption()` once every client you use is 1.2.0 or newer.
 - Pair on a network you trust. Pairing is the one moment the channel does not authenticate.
 - Keep the device on a trusted or isolated network, or reach it through a VPN.
 - Change the PIN to revoke all tokens when a phone is lost.
