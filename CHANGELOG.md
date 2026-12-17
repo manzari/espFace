@@ -55,6 +55,7 @@ the mobile app's store notes in `apps/mobile/`.
   a session. The page itself still loads over http, so this protects a browser session against listeners only.
 
 ### Mobile app
+- Version 1.2.0, build 2 (Android versionCodes 20 to 23). The app had no release 1.1.0.
 - Fixed: BLE packets fit the ATT value limit (payload MTU-5 instead of MTU-3); a full packet to the device was
   2 bytes too long.
 - Encrypted channel on WiFi, BLE, USB serial and Bluetooth Classic. The app remembers that a device encrypts and

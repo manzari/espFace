@@ -28,7 +28,7 @@ The integration test is skipped unless `ESPFACE_FAKE_WS` is set, so plain `flutt
 
 ## Release builds (phase 7)
 
-Version 1.0.0, release signing from `android/key.properties` or `ESPFACE_KEYSTORE*` env vars (unsigned with a warning otherwise), R8, per-ABI versionCodes without the digit 4, FOSS-only dependencies, launcher icons from `assets/icon/*.svg` (`scripts/icons.sh`), store metadata and generated screenshots under `fastlane/`, F-Droid metadata under `fdroid/`. Steps per store: [RELEASE.md](RELEASE.md).
+Version 1.2.0 (build 2), release signing from `android/key.properties` or `ESPFACE_KEYSTORE*` env vars (unsigned with a warning otherwise), R8, per-ABI versionCodes without the digit 4, FOSS-only dependencies, launcher icons from `assets/icon/*.svg` (`scripts/icons.sh`), store metadata and generated screenshots under `fastlane/`, F-Droid metadata under `fdroid/`. Steps per store: [RELEASE.md](RELEASE.md).
 
 ## Reconnecting (phase 6)
 

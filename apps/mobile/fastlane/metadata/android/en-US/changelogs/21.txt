@@ -1,0 +1,4 @@
+* Encrypted connection to devices built with espFace 1.2.0 or newer, on WiFi, Bluetooth LE, USB serial and Bluetooth Classic
+* The app remembers that a device encrypts and asks before it talks to that device in plaintext again
+* The system page shows whether the connection is encrypted
+* Fixed: a long message to a device over Bluetooth LE could arrive damaged
