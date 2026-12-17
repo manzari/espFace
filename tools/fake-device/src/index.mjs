@@ -11,7 +11,9 @@ const PROTO_V = 1;
 const FW = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version + "-fake";
 const FLUSH_MS = 100;
 const LOCK_AFTER = 5;
-const LOCK_SECONDS = 60;
+const LOCK_SECONDS = 60;            // first lockout; each further one in a row doubles, like the firmware
+const LOCK_MAX_SECONDS = 3600;
+const LOCK_FORGET_MS = 6 * 3600 * 1000;
 const ERR = { json: 1, big: 2, unauth: 3, locked: 4, pin: 5, id: 6, value: 7, cap: 8, busy: 9, ota: 10, enc: 11 };
 
 export class FakeDevice {
@@ -43,6 +45,8 @@ export class FakeDevice {
     this.tokens = new Set();
     this.failed = 0;
     this.lockUntil = 0;
+    this.lockLevel = 0;
+    this.lastFail = 0;
     this.clientClock = null; // { unix, tz, at }
     this.clients = new Set();
     this.dialogs = new Map();
@@ -211,12 +215,21 @@ export class FakeDevice {
     const ok = m.mac.length === expect.length && timingSafeEqual(Buffer.from(m.mac), Buffer.from(expect));
     c.nonce = null;
     if (!ok) {
+      if (this.lockLevel && Date.now() - this.lastFail > LOCK_FORGET_MS) this.lockLevel = 0;
+      this.lastFail = Date.now();
       this.failed++;
-      if (this.failed >= LOCK_AFTER) { this.failed = 0; this.lockUntil = Date.now() + LOCK_SECONDS * 1000; return this.send(c, { t: "auth", ok: false, lock: LOCK_SECONDS }); }
+      if (this.failed >= LOCK_AFTER) {
+        this.failed = 0;
+        let secs = LOCK_SECONDS * 2 ** this.lockLevel;
+        if (secs >= LOCK_MAX_SECONDS) secs = LOCK_MAX_SECONDS; else this.lockLevel++;
+        this.lockUntil = Date.now() + secs * 1000;
+        return this.send(c, { t: "auth", ok: false, lock: secs });
+      }
       c.nonce = randomBytes(16).toString("hex"); // allow retry on the same connection
       return this.send(c, { t: "auth", ok: false, left: LOCK_AFTER - this.failed });
     }
     this.failed = 0;
+    this.lockLevel = 0;
     if (this.flakyAuth && !this.flaked) { this.flaked = true; return this.err(c, ERR.pin, "flaky auth", "auth"); }
     const tok = randomBytes(16).toString("hex");
     this.tokens.add(tok);

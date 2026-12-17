@@ -120,6 +120,25 @@ h = await c.next();
 assert(h.ok === false && h.lock > 0 && !h.nonce, "hello during lockout carries lock");
 c.ws.close();
 
+// 7. every further lockout in a row doubles up to an hour; a correct PIN or a long quiet time starts over
+const lockout = async (right) => {
+  dev.lockUntil = 0;                                   // the lockout is over
+  const x = await connect(port);
+  x.send({ t: "hello", v: 1, client: "app" });
+  let hh = await x.next(), r;
+  if (right) { x.send({ t: "auth", mac: hmacPin("1234", hh.nonce, hh.id) }); r = await x.next(); x.ws.close(); return r.ok; }
+  for (let i = 0; i < 5; i++) { x.send({ t: "auth", mac: "f".repeat(64) }); r = await x.next(); }
+  x.ws.close();
+  return r.lock;
+};
+const locks = [];
+for (let i = 0; i < 7; i++) locks.push(await lockout());
+assert(locks.join() === "120,240,480,960,1920,3600,3600", `lockouts grow (${locks})`);
+assert(await lockout(true) === true && await lockout() === 60, "a correct PIN starts over at 60 s");
+assert(await lockout() === 120, "and it grows again");
+dev.lastFail = Date.now() - 6 * 3600 * 1000 - 1000;
+assert(await lockout() === 60, "six quiet hours start over");
+
 await dev.close();
 console.log(`${checked} device messages schema-checked, ${failures} failures`);
 process.exit(failures ? 1 : 0);

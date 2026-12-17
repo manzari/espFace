@@ -63,7 +63,7 @@ The device has `auth:"none"` or `auth:"pin"`. With a PIN:
 1. D→C `hello` contains `ok:false` and a fresh random 16-byte `nonce` as 32 lowercase hex characters.
 2. The client computes `mac = HMAC-SHA256(key = PIN as UTF-8 bytes, msg = nonce_hex + device_id)` where `nonce_hex` is the 32-character string exactly as received and `device_id` is the `id` from the same hello. `mac` is sent as 64 lowercase hex characters.
 3. D→C `auth` with `ok:true` carries a 32-character hex session token. The client stores it per device id and sends it in future hellos.
-4. A wrong `mac` returns `ok:false` with `left` (attempts remaining). After 5 wrong attempts the device returns `lock` (seconds remaining) and refuses `auth` for 60 s. A hello during lockout also carries `lock`.
+4. A wrong `mac` returns `ok:false` with `left` (attempts remaining). After 5 wrong attempts the device returns `lock` (seconds remaining) and refuses `auth` for that long: 60 s the first time. A device may make each further lockout longer; the espFace library doubles it up to one hour, until a correct PIN or six hours without a wrong one. A hello during lockout also carries `lock`.
 5. Tokens never expire. `sys revoke` deletes all tokens; `sys pin.set` deletes all tokens and changes the PIN.
 
 Test vector: PIN `1234`, nonce `00112233445566778899aabbccddeeff`, id `a1b2c3` → mac `03cc85f2b0409c8d81d2648f5f68c212d8feea811ba59f01908e213163e596a8`.
