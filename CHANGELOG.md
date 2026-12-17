@@ -59,6 +59,8 @@ the mobile app's store notes in `apps/mobile/`.
   2 bytes too long.
 - Encrypted channel on WiFi, BLE, USB serial and Bluetooth Classic. The app remembers that a device encrypts and
   asks before it talks to that device in plaintext again.
+- On iOS the channel takes X25519, ChaCha20-Poly1305, SHA-256 and HMAC from the system (CryptoKit); the Dart
+  implementation is for the other platforms and is not part of the iOS build.
 
 ### Fake device
 - Some demo widgets carry `ha` hints, and `prop` passes `ha` through.

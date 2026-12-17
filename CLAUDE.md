@@ -38,6 +38,7 @@ scripts/flutter.sh test
 scripts/flutter.sh test test/codec_test.dart --plain-name "name"   # single test
 ESPFACE_FAKE_WS=ws://host.docker.internal:18080/ws scripts/flutter.sh test test/integration/fake_device_test.dart
 FLUTTER_CMD=dart scripts/flutter.sh format lib test
+scripts/oscrypto-test.sh [test args]                      # the tests on the iOS crypto path: its Swift source built for Linux
 scripts/flutter.sh build apk --debug
 
 # Home Assistant integration: all = ruff, client unit tests, HA tests, client against fake-device containers
@@ -101,6 +102,7 @@ Firmware constraints:
 - Mobile transport mirrors firmware: `ble_framer.dart` mirrors firmware `BleFramer.h`, and `line_framer.dart` mirrors `LineFramer.h`. Keep each pair behaviourally identical.
 - Home Assistant: `custom_components/espface/client/session.py` follows web `session.ts` (same state machine and backoff). Nothing under `client/` imports `homeassistant`; a test enforces it. It sends `client:"hub"` and `{"t":"page","all":true}`. It never answers a `dlg` on its own; only the `espface.answer_dialog` action does. Log history replayed on connect must not fire events. The update entity is disabled by default and contacts GitHub only once enabled. The widget prop `ha` (PROTOCOL.md §5.1) is the sketch's hint for the entity mapping; drawing clients ignore it.
 - Encrypted channel (PROTOCOL.md §8): web `proto/enc.ts`, mobile `core/proto/enc.dart` and Home Assistant `client/enc.py` implement the same handshake and record rules and are tested against `protocol/enc/vectors.json`; firmware has them in `util/Crypto` and `proto/Enc`. All three clients choose the method the same way (token and a remembered "this device encrypts" flag → `psk`, else `nn`) and stop instead of falling back when a device that encrypted before answers in plaintext. Keep them identical.
+- The app's primitives differ by platform: `core/proto/primitives_dart.dart` everywhere but iOS, and on iOS only CryptoKit through `packages/espface_oscrypto` (Swift, `dart:ffi`) with no Dart fallback. The iOS build passes `--dart-define=ESPFACE_OS_CRYPTO=true`, which keeps the Dart primitives out of the binary; `ITSAppUsesNonExemptEncryption = false` in `Info.plist` depends on that. Nothing in `lib/` may reference `DartPrimitives` outside `enc.dart`.
 - Icons: `web/src/icons.json` is the shared icon subset. `npm run icons` regenerates `src/icons-paths.ts`, and `web/test/icons.test.ts` checks that mobile `lib/features/render/icons.dart` maps exactly the same names.
 
 **Generated, committed files** (regenerate them; do not hand-edit):
