@@ -9,6 +9,7 @@ import '../proto/codec.dart';
 import '../proto/enc.dart';
 import '../proto/hmac.dart';
 import '../proto/messages.dart';
+import '../proto/primitives_os.dart' show OsCryptoUnavailable;
 import '../transport/transport.dart';
 import 'token_store.dart';
 
@@ -227,7 +228,14 @@ class Session extends ChangeNotifier implements UiActions {
 
   /// Hello that asks for an encrypted session: `psk` keyed by the token (sent in no form), else `nn` with any legacy token.
   void _sendKxHello(String? tok, {required bool psk}) {
-    final hs = Handshake.initiate(psk ? KxMethod.psk : KxMethod.nn, psk: psk ? pskOf(tok!) : null);
+    final Handshake hs;
+    try {
+      hs = Handshake.initiate(psk ? KxMethod.psk : KxMethod.nn, psk: psk ? pskOf(tok!) : null);
+    } on OsCryptoUnavailable catch (e) {
+      lastError = e;
+      unawaited(_failConnection());
+      return;
+    }
     _hs = hs;
     _sentToken = psk ? null : tok;
     send(C2d.hello(tok: psk ? null : tok, client: client, kxMethod: hs.method.name, kxData: hexOf(hs.msg1)));

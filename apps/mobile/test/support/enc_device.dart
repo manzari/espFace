@@ -3,6 +3,10 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:espface/core/proto/enc.dart';
+import 'package:espface/core/proto/primitives_dart.dart';
+
+// Always the Dart primitives, so the device stays an independent peer of a client on the system ones.
+const _p = DartPrimitives();
 
 Uint8List _cat(List<List<int>> p) => Uint8List.fromList([for (final x in p) ...x]);
 Uint8List _sha(List<int> d) => Uint8List.fromList(sha256.convert(d).bytes);
@@ -67,17 +71,17 @@ class NoiseResponder {
     _eph(re);
     final tag = msg1.sublist(32);
     if (_k != null) {
-      if (aeadOpen(_k!, 0, _h, tag) == null) return null;
+      if (_p.aeadOpen(_k!, 0, _h, tag) == null) return null;
     }
     _mixHash(tag);
-    final e = x25519Public(ePriv);
+    final e = _p.x25519Public(ePriv);
     _eph(e);
-    final dh = x25519(ePriv, re);
+    final dh = _p.x25519(ePriv, re);
     if (dh.every((b) => b == 0)) return null;
     final o = _hkdf(dh);
     _ck = o[0];
     _k = o[1];
-    final c = aeadSeal(_k!, 0, _h, const []);
+    final c = _p.aeadSeal(_k!, 0, _h, const []);
     _mixHash(c);
     final s = _hkdf(const []);
     return (_cat([e, c]), SessionKeys(s[0], s[1], hexOf(_h)));

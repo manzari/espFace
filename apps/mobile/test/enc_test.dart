@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:espface/core/proto/enc.dart';
 import 'package:espface/core/proto/hmac.dart';
+import 'package:espface/core/proto/primitives_os.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/vectors.dart';
@@ -12,6 +13,10 @@ void main() {
   final v = jsonDecode(File('${protocolDir().path}/enc/vectors.json').readAsStringSync()) as Map<String, dynamic>;
   List<Map<String, dynamic>> list(String k) => (v[k] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
   Uint8List h(Map<String, dynamic> m, String k) => unhex(m[k] as String);
+
+  test('the primitives are the system ones exactly when ESPFACE_OSCRYPTO_LIB names a library', () {
+    expect(primitives is OsPrimitives, (Platform.environment['ESPFACE_OSCRYPTO_LIB'] ?? '').isNotEmpty);
+  });
 
   group('x25519', () {
     for (final (i, x) in list('x25519').indexed) {

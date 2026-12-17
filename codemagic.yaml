@@ -106,7 +106,10 @@ workflows:
       - name: Apply signing profiles
         script: xcode-project use-profiles --project "apps/mobile/ios/Runner.xcodeproj"
       - name: Build IPA
-        script: cd apps/mobile && flutter build ipa --release --export-options-plist=/Users/builder/export_options.plist
+        script: |
+          # ESPFACE_OS_CRYPTO: every primitive of the encrypted channel is CryptoKit's, the Dart ones stay out of the binary.
+          cd apps/mobile && flutter build ipa --release --dart-define=ESPFACE_OS_CRYPTO=true \
+            --export-options-plist=/Users/builder/export_options.plist
     artifacts:
       - apps/mobile/build/ios/ipa/*.ipa
     publishing:

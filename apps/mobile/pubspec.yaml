@@ -11,6 +11,8 @@ dependencies:
     sdk: flutter
   crypto: 3.0.7
   dynamic_color: 1.9.0
+  espface_oscrypto:
+    path: packages/espface_oscrypto
   file_picker: 13.1.0
   fl_chart: 1.2.0
   flutter_blue_classic: 0.1.1

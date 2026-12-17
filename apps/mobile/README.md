@@ -24,6 +24,8 @@ ESPFACE_FAKE_WS=ws://host.docker.internal:18080/ws scripts/flutter.sh test test/
 
 The integration test is skipped unless `ESPFACE_FAKE_WS` is set, so plain `flutter test` stays offline. `test/integration/hardening_test.dart` is gated the same way per knob: `ESPFACE_FAKE_WS_DROP` (`--pin=1234 --drop-every 8`), `ESPFACE_FAKE_WS_SLOW` (`--slow-ui`), `ESPFACE_FAKE_WS_HUGE` (`--huge-ui`), `ESPFACE_FAKE_WS_BUSY` (`--max-clients 1`), `ESPFACE_FAKE_WS_FLAKY` (`--pin=1234 --flaky-auth`); CI starts one fake device per knob on ports 18081 to 18085. `fake_device_test.dart` also uses `ESPFACE_FAKE_WS_NOENC` (`--pin=1234 --no-enc`) and `ESPFACE_FAKE_WS_REQENC` (`--pin=1234 --require-enc`), ports 18086 and 18087.
 
+`scripts/oscrypto-test.sh [flutter test args]` runs the tests on the iOS crypto path without a Mac. iOS takes X25519, ChaCha20-Poly1305, SHA-256 and HMAC from CryptoKit (`packages/espface_oscrypto`, Swift called through `dart:ffi`) and has no Dart fallback; the script builds that Swift source for Linux against swift-crypto, which offers the CryptoKit API on BoringSSL, and sets `ESPFACE_OSCRYPTO_LIB`, which makes `test/flutter_test_config.dart` switch every test to that library. The devices in the tests keep the Dart primitives, so both implementations talk to each other. What this cannot show: Apple's own implementation and the packaging of the framework, see RELEASE.md.
+
 ## Release builds (phase 7)
 
 Version 1.0.0, release signing from `android/key.properties` or `ESPFACE_KEYSTORE*` env vars (unsigned with a warning otherwise), R8, per-ABI versionCodes without the digit 4, FOSS-only dependencies, launcher icons from `assets/icon/*.svg` (`scripts/icons.sh`), store metadata and generated screenshots under `fastlane/`, F-Droid metadata under `fdroid/`. Steps per store: [RELEASE.md](RELEASE.md).
@@ -87,11 +89,12 @@ lib/
   app/                           MaterialApp.router, go_router routes, Material 3 theme (dynamic color, accent, font scale, wide), settings page, Flavor, session provider + transport factory
   core/transport/                Transport interface, WsTransport, BleTransport (+ ble_gatt.dart: GATT abstraction over flutter_blue_plus, ble_framer.dart), StreamTransport (+ line_framer.dart) with UsbSerialTransport and BtClassicTransport, TransportChooser (fallback order / pin)
   core/platform/                 app settings deep link (method channel)
-  core/proto/                    hand-written message models (HelloMsg, UiMsg/WidgetDef, ...), codec, C2d builders, HMAC-SHA256, value formatting
+  core/proto/                    hand-written message models (HelloMsg, UiMsg/WidgetDef, ...), codec, C2d builders, HMAC-SHA256, value formatting, encrypted channel (enc.dart) over primitives_dart.dart or, on iOS, primitives_os.dart
   core/session/                  Session state machine (hello -> auth -> time, reconnect/backoff, lockout), TokenStore (flutter_secure_storage)
   features/devices/              SavedDevice list (shared_preferences, grouped by proj, reorder, per-transport addresses), mDNS discovery (nsd), BLE scan / USB ports / paired SPP providers, QR scan (qr_code_dart_scan: pure-Dart ZXing over the camera plugin, no ML Kit), add sheet with WiFi/BLE/USB/Bluetooth sections
   features/render/               UiStore (immutable widget model, per-key listeners, chart/log ring buffers, dialogs, toasts, layout), one widget per `ty`, pages, overlays, transport chip
   features/system/               system page sections (info, WiFi, security, reboot, OTA push + URL, release check, console, connection with transport pin and USB baud), OtaPush, release lookup
+packages/espface_oscrypto/      iOS only: the channel primitives from CryptoKit (Swift, dart:ffi); tool/linux-build.sh builds the same source for Linux
 third_party/usb_serial/          vendored usb_serial 0.5.2 (MIT) with a Gradle 9 build file
 test/
   codec_test.dart                decode every protocol vector, C2d builders vs vectors, HMAC vector, widget defaults

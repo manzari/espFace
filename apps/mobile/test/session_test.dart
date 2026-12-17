@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:espface/core/proto/enc.dart';
 import 'package:espface/core/proto/hmac.dart';
+import 'package:espface/core/proto/primitives.dart';
+import 'package:espface/core/proto/primitives_os.dart';
 import 'package:espface/core/session/session.dart';
 import 'package:espface/core/session/token_store.dart';
 import 'package:espface/core/transport/transport.dart';
@@ -12,6 +14,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/enc_device.dart';
 import 'support/fake_transport.dart';
 import 'support/vectors.dart';
+
+class _NoPrimitives implements Primitives {
+  @override
+  dynamic noSuchMethod(Invocation i) => throw const OsCryptoUnavailable('test');
+}
 
 void main() {
   late FakeTransport t;
@@ -37,6 +44,19 @@ void main() {
   });
 
   tearDown(() => s.dispose());
+
+  test('system primitives missing: no hello leaves, in plaintext or otherwise, and the reason is kept', () async {
+    final saved = primitives;
+    primitives = _NoPrimitives();
+    addTearDown(() => primitives = saved);
+    final errors = <Object?>{};
+    s.addListener(() => errors.add(s.lastError));
+    s.start();
+    await settle();
+    expect(t.sent, isEmpty);
+    expect(s.state, isNot(ConnState.ready));
+    expect(errors.whereType<OsCryptoUnavailable>(), isNotEmpty);
+  });
 
   test('open device: hello ok -> ready, time sent', () async {
     s.start();

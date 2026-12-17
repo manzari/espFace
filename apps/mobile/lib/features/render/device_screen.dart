@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../core/platform/app_settings.dart';
+import '../../core/proto/primitives_os.dart' show OsCryptoUnavailable;
 import '../../core/session/session.dart';
 import '../../core/transport/transport.dart';
 import '../../core/transport/transport_chooser.dart';
@@ -220,6 +221,7 @@ class _Banner extends StatelessWidget {
           final when = session.inBackground ? ' when the app returns' : left > 0 ? ' in $left s' : '';
           final (text, bg) = switch (session.state) {
             ConnState.offline when denied => ('${(session.lastError as PermissionDenied).what} permission denied. Allow it in the app settings to connect.', cs.errorContainer),
+            ConnState.offline when session.lastError is OsCryptoUnavailable => ('This build of the app cannot reach the encryption of the system, so it does not connect.', cs.errorContainer),
             ConnState.offline when session.busy => ('Device is full (too many clients), retrying$when', cs.errorContainer),
             ConnState.offline => ('Connection lost, reconnecting$when', cs.errorContainer),
             ConnState.connecting => ('Connecting to ${session.label}', cs.surfaceContainerHighest),
