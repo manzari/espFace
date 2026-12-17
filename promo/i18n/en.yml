@@ -65,7 +65,7 @@ screenshots:
       label: "A boiler controller: temperature gauge, history chart, tank level and pressure"
       image: "/assets/images/phone-device-light.jpg"
     - icon: "fas fa-sliders"
-      label: "Inputs: joystick, colour picker, time picker, weekday flags and a table"
+      label: "Inputs: time and date pickers, weekday flags, a switch and a colour picker"
       image: "/assets/images/phone-inputs-light.jpg"
     - icon: "fas fa-lock"
       label: "Pairing with a device that asks for a PIN"
