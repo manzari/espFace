@@ -9,7 +9,10 @@ enum TransportKind {
   wifi('WiFi'),
   ble('BLE'),
   usb('USB'),
-  bt('Bluetooth');
+  bt('Bluetooth'),
+
+  /// A device simulated inside the app (features/demo); it has no address.
+  demo('Demo');
 
   const TransportKind(this.label);
   final String label;

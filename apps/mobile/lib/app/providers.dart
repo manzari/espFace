@@ -12,6 +12,7 @@ import '../core/transport/transport.dart';
 import '../core/transport/transport_chooser.dart';
 import '../core/transport/usb_serial_transport.dart';
 import '../core/transport/ws_transport.dart';
+import '../features/demo/demo.dart';
 import '../features/devices/device.dart';
 import '../features/devices/devices_repository.dart';
 import '../features/render/ui_store.dart';
@@ -33,10 +34,16 @@ Transport makeTransport(SavedDevice d, TransportKind kind) => switch (kind) {
       TransportKind.ble => BleTransport(d.bleId!),
       TransportKind.usb => UsbSerialTransport(d.usbPort!, baud: d.usbBaud),
       TransportKind.bt => BtClassicTransport(d.btAddress!),
+      TransportKind.demo => throw UnsupportedError('demo devices are opened through DemoHost'),
     };
 
 /// Tests override this with fake transports.
-final transportFactoryProvider = Provider<Transport Function(SavedDevice d, TransportKind kind)>((_) => makeTransport);
+final transportFactoryProvider = Provider<Transport Function(SavedDevice d, TransportKind kind)>(
+  (ref) => (d, kind) => kind == TransportKind.demo ? ref.read(demoHostProvider).connect(d) : makeTransport(d, kind),
+);
+
+/// The clock of the renderer; the screenshots fix it.
+final clockProvider = Provider<DateTime Function()>((_) => DateTime.now);
 
 String _transportSig(SavedDevice d, bool serial) => '${d.candidates(serialSupported: serial)}|${d.host}|${d.bleId}|${d.usbPort}|${d.usbBaud}|${d.btAddress}';
 
@@ -55,7 +62,7 @@ final sessionProvider = Provider.autoDispose.family<SessionBundle, String>((ref,
   final serial = ref.read(serialSupportedProvider);
   final make = ref.read(transportFactoryProvider);
   final chooser = TransportChooser(kinds: dev.candidates(serialSupported: serial), make: (k) => make(repo.byKey(key) ?? dev, k));
-  final store = UiStore();
+  final store = UiStore(now: ref.read(clockProvider));
   final session = Session(
     transportFactory: chooser.create,
     tokens: ref.read(tokenStoreProvider),

@@ -165,6 +165,7 @@ class TransportChip extends StatelessWidget {
         TransportKind.ble => Icons.bluetooth_searching,
         TransportKind.usb => Icons.usb,
         TransportKind.bt => Icons.bluetooth,
+        TransportKind.demo => Icons.science,
       };
 
   @override

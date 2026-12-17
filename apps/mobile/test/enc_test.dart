@@ -76,6 +76,30 @@ void main() {
       });
     }
 
+    for (final hs in list('handshakes')) {
+      final m = hs['m'] == 'psk' ? KxMethod.psk : KxMethod.nn;
+      final psk = m == KxMethod.psk ? pskOf(hs['tok'] as String) : null;
+
+      test('${hs['m']} device side (demo devices)', () {
+        final (msg2, keys) = respondHandshake(m, h(hs, 'msg1'), psk: psk, ePriv: h(hs, 'e_d'))!;
+        expect(hexOf(msg2), hs['msg2']);
+        expect(keys.h, hs['h']);
+        expect(hexOf(keys.c2d), hs['c2d']);
+        expect(hexOf(keys.d2c), hs['d2c']);
+      });
+
+      test('${hs['m']} device side rejects a damaged first message', () {
+        final msg1 = h(hs, 'msg1');
+        expect(respondHandshake(m, msg1.sublist(1), psk: psk), isNull);
+        expect(respondHandshake(m, Uint8List(msg1.length), psk: psk), isNull);
+        if (m == KxMethod.psk) {
+          expect(respondHandshake(m, Uint8List.fromList(msg1)..[40] ^= 1, psk: psk), isNull);
+          expect(respondHandshake(m, msg1, psk: pskOf('0' * 32)), isNull);
+          expect(respondHandshake(m, msg1), isNull);
+        }
+      });
+    }
+
     test('random ephemeral keys differ', () {
       expect(Handshake.initiate(KxMethod.nn).msg1, isNot(Handshake.initiate(KxMethod.nn).msg1));
     });

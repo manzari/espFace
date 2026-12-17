@@ -37,6 +37,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Pictures of the demo greenhouse, drawn by scripts/demo-art.sh.
+  assets:
+    - assets/demo/
 
 # scripts/icons.sh renders assets/icon/*.svg and runs this.
 flutter_launcher_icons:

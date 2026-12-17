@@ -46,3 +46,4 @@ app.*.map.json
 
 # Gradle 9 problems report written next to the wrapper
 /android/build/
+/test_output/

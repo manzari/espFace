@@ -21,6 +21,7 @@ class SavedDevice {
     this.usbBaud = 115200,
     this.btAddress,
     this.preferred,
+    this.demo = false,
   });
 
   final String key;
@@ -39,6 +40,9 @@ class SavedDevice {
   final String? btAddress;
   final TransportKind? preferred;
 
+  /// Simulated inside the app (features/demo): the entry has no address and is stored with this marker.
+  final bool demo;
+
   String get group => proj ?? '';
 
   /// Transports this record has an address for, in fallback order.
@@ -47,6 +51,7 @@ class SavedDevice {
         if (bleId != null) TransportKind.ble,
         if (usbPort != null) TransportKind.usb,
         if (btAddress != null) TransportKind.bt,
+        if (demo) TransportKind.demo,
       ];
 
   /// What to try, honouring the pin and the platform (USB and SPP are Android only).
@@ -62,6 +67,7 @@ class SavedDevice {
         if (bleId != null) 'BLE',
         if (usbPort != null) 'USB $usbBaud',
         if (btAddress != null) 'BT',
+        if (demo) 'Simulated',
       ].join(' · ');
 
   SavedDevice copyWith({
@@ -92,6 +98,7 @@ class SavedDevice {
         usbBaud: usbBaud ?? this.usbBaud,
         btAddress: btAddress ?? this.btAddress,
         preferred: identical(preferred, _keep) ? this.preferred : preferred as TransportKind?,
+        demo: demo,
       );
 
   SavedDevice learn(HelloMsg h) => copyWith(id: h.id, name: h.name, proj: h.proj, icon: h.icon, fw: h.fw);
@@ -123,13 +130,15 @@ class SavedDevice {
         if (usbPort != null) 'baud': usbBaud,
         'bt': ?btAddress,
         'pref': ?preferred?.name,
+        if (demo) 'demo': true,
       };
 
   static SavedDevice? fromJson(dynamic j) {
     if (j is! Map || j['key'] is! String) return null;
     String? str(String k) => j[k] is String && (j[k] as String).isNotEmpty ? j[k] as String : null;
     final host = str('host') ?? '';
-    if (host.isEmpty && str('ble') == null && str('usb') == null && str('bt') == null) return null;
+    final demo = j['demo'] == true;
+    if (host.isEmpty && str('ble') == null && str('usb') == null && str('bt') == null && !demo) return null;
     return SavedDevice(
       key: j['key'] as String,
       host: host,
@@ -144,6 +153,7 @@ class SavedDevice {
       usbBaud: j['baud'] is num ? (j['baud'] as num).toInt() : 115200,
       btAddress: str('bt'),
       preferred: TransportKind.parse(str('pref')),
+      demo: demo,
     );
   }
 

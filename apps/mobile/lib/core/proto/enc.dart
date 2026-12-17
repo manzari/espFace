@@ -174,6 +174,24 @@ class Handshake {
   }
 }
 
+/// Device side of the handshake, for the demo devices: the answer to [msg1] and the keys as the client derives them.
+/// Null when [msg1] is malformed, its tag fails or the DH output is all zero.
+(Uint8List, SessionKeys)? respondHandshake(KxMethod method, Uint8List msg1, {Uint8List? psk, Uint8List? ePriv}) {
+  final s = _Symmetric(method);
+  if (msg1.length != (s.psk ? 48 : 32) || (s.psk && psk == null)) return null;
+  if (s.psk) s.mixKeyAndHash(psk!);
+  final re = msg1.sublist(0, 32);
+  s.ephemeral(re);
+  if (!s.open(msg1.sublist(32))) return null;
+  final e = ePriv ?? Handshake._randomKey();
+  final pub = x25519Public(e);
+  s.ephemeral(pub);
+  final dh = x25519(e, re);
+  if (dh.every((b) => b == 0)) return null;
+  s.mixKey(dh);
+  return (_cat([pub, s.seal()]), s.split());
+}
+
 class Opened {
   const Opened.message(this.binary, this.data) : oversize = false;
   const Opened.oversize() : binary = false, data = null, oversize = true;

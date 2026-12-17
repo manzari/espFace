@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../core/proto/messages.dart';
 import '../../core/transport/transport.dart';
+import '../demo/demo.dart';
 import 'device.dart';
 
 const _key = 'espface.devices';
@@ -79,8 +80,23 @@ class DevicesNotifier extends Notifier<List<SavedDevice>> {
 
   SavedDevice addBt(String address, String name) => upsert(SavedDevice(key: SavedDevice.keyFor(btAddress: address), btAddress: address, name: name.isEmpty ? address : name));
 
+  /// Off in white-label builds with a locked list or a fixed project, which would hide the entries.
+  bool get demoAllowed => !locked && ref.read(flavorProvider).proj == null;
+
+  /// Adds the demo devices that are not in the list and returns their names.
+  List<String> addDemoDevices() {
+    if (!demoAllowed) return const [];
+    final missing = DemoHost.entries.where((d) => byKey(d.key) == null).toList();
+    for (final d in missing) {
+      upsert(d);
+    }
+    return [for (final d in missing) d.name];
+  }
+
   void remove(String key) {
     if (locked) return;
+    final d = byKey(key);
+    if (d != null && d.demo) ref.read(demoHostProvider).reset(d.id);
     _save(state.where((d) => d.key != key).toList());
   }
 

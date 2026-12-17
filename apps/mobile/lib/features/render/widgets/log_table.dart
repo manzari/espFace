@@ -91,8 +91,9 @@ class ClockWidget extends StatelessWidget {
           builder: (c, v) => Ticker(
             builder: (c) {
               final unix = asNum(v).round();
-              final at = c.store.valueAt[w.id] ?? DateTime.now();
-              final text = unix > 0 ? formatClock(DateTime.fromMillisecondsSinceEpoch(unix * 1000).add(DateTime.now().difference(at)), w.fmt) : '--:--:--';
+              final now = c.store.now();
+              final at = c.store.valueAt[w.id] ?? now;
+              final text = unix > 0 ? formatClock(DateTime.fromMillisecondsSinceEpoch(unix * 1000).add(now.difference(at)), w.fmt) : '--:--:--';
               return Text(text, style: const TextStyle(fontFamily: 'monospace', fontSize: 28, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]));
             },
           ),

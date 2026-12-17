@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import '../../core/platform/app_settings.dart';
 import '../../core/transport/ble_gatt.dart';
 import '../../core/transport/transport.dart';
 import '../../core/transport/usb_serial_transport.dart';
+import '../demo/demo.dart';
 import '../render/icons.dart';
 import 'device.dart';
 import 'devices_repository.dart';
@@ -29,7 +32,7 @@ class DevicesPage extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: Text(flavor.appName),
+        title: _Title(flavor.appName),
         actions: [IconButton(icon: const Icon(Icons.settings), tooltip: 'Settings', onPressed: () => context.go('/settings'))],
       ),
       body: groups.isEmpty
@@ -67,6 +70,47 @@ class DevicesPage extends ConsumerWidget {
   }
 
   void _showAdd(BuildContext context) => showModalBottomSheet<void>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => const AddDeviceSheet());
+}
+
+/// The app name. Seven taps on it add the demo devices; there is no other way in.
+class _Title extends ConsumerStatefulWidget {
+  const _Title(this.name);
+  final String name;
+  @override
+  ConsumerState<_Title> createState() => _TitleState();
+}
+
+class _TitleState extends ConsumerState<_Title> {
+  int _taps = 0;
+  Timer? _pause;
+
+  @override
+  void dispose() {
+    _pause?.cancel();
+    super.dispose();
+  }
+
+  void _tap() {
+    final repo = ref.read(devicesProvider.notifier);
+    if (!repo.demoAllowed) return;
+    _pause?.cancel();
+    _pause = Timer(const Duration(seconds: 2), () => _taps = 0);
+    final left = demoTaps - ++_taps;
+    if (left > 3) return;
+    final messenger = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
+    if (left > 0) {
+      messenger.showSnackBar(SnackBar(content: Text(left == 1 ? '1 more tap' : '$left more taps'), duration: const Duration(seconds: 2)));
+      return;
+    }
+    _taps = 0;
+    final added = repo.addDemoDevices();
+    messenger.showSnackBar(SnackBar(
+      content: Text(added.isEmpty ? 'The demo devices are already in the list.' : 'Added ${added.join(' and ')} under "$demoProject". Everything in them is simulated.'),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(behavior: HitTestBehavior.opaque, onTap: _tap, child: Text(widget.name));
 }
 
 class _DeviceTile extends ConsumerWidget {
@@ -160,6 +204,7 @@ class _AddDeviceSheetState extends ConsumerState<AddDeviceSheet> {
           TransportKind.ble => _ble(context),
           TransportKind.usb => _usb(context),
           TransportKind.bt => _bt(context),
+          TransportKind.demo => const SizedBox.shrink(),
         },
       ]),
     );
