@@ -10,6 +10,21 @@ the mobile app's store notes in `apps/mobile/`.
 
 ## [Unreleased]
 
+### Mobile app
+- Demo devices. Seven taps on the app name on the start page add "Demo greenhouse" and "Demo boiler" under "Demo".
+  The app plays both itself: they speak protocol v1 over the encrypted channel behind the `Transport` interface,
+  so session, codec, store and widgets run the same code as with hardware. The greenhouse shows every widget
+  type, with a camera that pans and tilts, a bed plan and a "Try it" page for dialogs, toasts, prop changes and a
+  connection loss. The boiler is the first page of the fake device's demo UI. System pages work on invented data,
+  including reboot, both firmware updates, PIN pairing and the lockout. Nothing leaves the phone except map
+  tiles; image and camera come from a server on the loopback address that runs only while the device is open.
+  State is kept in memory and starts over with the app or when the entry is removed. Off in builds with a locked
+  device list or a fixed project.
+- Store and landing page screenshots are rendered from the demo devices, with a fixed clock and seed, so a second
+  run writes the same files.
+- The `clock` widget takes the time from the store's clock instead of asking the system itself.
+- CI validates every message the demo devices send in their tests against the protocol schema.
+
 ## [1.2.0] - 2026-12-17
 
 ### Protocol

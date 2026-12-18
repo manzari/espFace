@@ -26,6 +26,19 @@ The integration test is skipped unless `ESPFACE_FAKE_WS` is set, so plain `flutt
 
 `scripts/oscrypto-test.sh [flutter test args]` runs the tests on the iOS crypto path without a Mac. iOS takes X25519, ChaCha20-Poly1305, SHA-256 and HMAC from CryptoKit (`packages/espface_oscrypto`, Swift called through `dart:ffi`) and has no Dart fallback; the script builds that Swift source for Linux against swift-crypto, which offers the CryptoKit API on BoringSSL, and sets `ESPFACE_OSCRYPTO_LIB`, which makes `test/flutter_test_config.dart` switch every test to that library. The devices in the tests keep the Dart primitives, so both implementations talk to each other. What this cannot show: Apple's own implementation and the packaging of the framework, see RELEASE.md.
 
+## Demo devices
+
+Seven taps on the app name on the start page add two simulated devices, "Demo greenhouse" and "Demo boiler", under the project "Demo" (`lib/features/demo/`). They are devices, not mock screens: `DemoDevice` is a device-side implementation of protocol v1 in Dart that follows `tools/fake-device/src/index.mjs`, and `DemoTransport` hands its messages to the `Session` through the ordinary `Transport` interface, sealed by the encrypted channel (`respondHandshake` in `core/proto/enc.dart` is the device side of the handshake). Session, codec, store and widgets do not know about the demo.
+
+- `DemoHost` keeps the two devices and their state (values, PIN, tokens, lockout, chart history) outside session and transport, so a reconnect finds it again. The state starts over with the app and when the entry is removed. A token from before a restart is refused in the key exchange, and the session then pairs again without one.
+- The simulation ticks once a second while a session is attached, and catches up on at most ten minutes when one attaches, so the chart and the log are filled on connect. Clock and random seed come from outside (`DemoEnv`); nonces, tokens and handshake keys always use the secure generator.
+- The greenhouse holds every type of the widget registry; `test/demo_device_test.dart` fails when one is missing. Its `image` and `stream` widgets read from `DemoMedia`, an HTTP server on `127.0.0.1` that serves `assets/demo/` (bed plan, camera frames per pan and tilt position) and runs only while the device has a session. `scripts/demo-art.sh` draws those assets.
+- Nothing runs once the last session closes: no timer, no socket. The tests check it.
+- The entry is a `SavedDevice` with `demo: true` and `TransportKind.demo`; it has no address. Device ids are `de3000000001` and `de3000000002`: the protocol wants lowercase hex, and firmware ids have six digits, so they cannot collide.
+- Off when the device list is locked (`ESPFACE_DEVICES`) or the project is fixed (`ESPFACE_PROJ`).
+
+`test/demo_device_test.dart` writes every message the two devices send to `test_output/demo-d2c.jsonl`, and CI checks that file against the protocol schema (`cd protocol && node test/validate.mjs --d2c ../apps/mobile/test_output/demo-d2c.jsonl`).
+
 ## Release builds (phase 7)
 
 Version 1.2.0 (build 2), release signing from `android/key.properties` or `ESPFACE_KEYSTORE*` env vars (unsigned with a warning otherwise), R8, per-ABI versionCodes without the digit 4, FOSS-only dependencies, launcher icons from `assets/icon/*.svg` (`scripts/icons.sh`), store metadata and generated screenshots under `fastlane/`, F-Droid metadata under `fdroid/`. Steps per store: [RELEASE.md](RELEASE.md).
@@ -93,6 +106,7 @@ lib/
   core/session/                  Session state machine (hello -> auth -> time, reconnect/backoff, lockout), TokenStore (flutter_secure_storage)
   features/devices/              SavedDevice list (shared_preferences, grouped by proj, reorder, per-transport addresses), mDNS discovery (nsd), BLE scan / USB ports / paired SPP providers, QR scan (qr_code_dart_scan: pure-Dart ZXing over the camera plugin, no ML Kit), add sheet with WiFi/BLE/USB/Bluetooth sections
   features/render/               UiStore (immutable widget model, per-key listeners, chart/log ring buffers, dialogs, toasts, layout), one widget per `ty`, pages, overlays, transport chip
+  features/demo/                 the two simulated devices: DemoDevice (device side of the protocol), DemoTransport, DemoHost, DemoMedia (loopback image and camera), greenhouse.dart, boiler.dart
   features/system/               system page sections (info, WiFi, security, reboot, OTA push + URL, release check, console, connection with transport pin and USB baud), OtaPush, release lookup
 packages/espface_oscrypto/      iOS only: the channel primitives from CryptoKit (Swift, dart:ffi); tool/linux-build.sh builds the same source for Linux
 third_party/usb_serial/          vendored usb_serial 0.5.2 (MIT) with a Gradle 9 build file
@@ -110,7 +124,10 @@ test/
   widgets_test.dart              every renderer widget type incl. interactions, layout rows and folding groups
   overlays_test.dart             device dialogs, toasts, PIN dialog
   system_test.dart               flavor parsing, discovery/QR mapping, ws url, release info, OTA chunking
-  screenshots_test.dart          store screenshots: real app against a scripted demo device, PNGs with ESPFACE_SCREENSHOTS=1
+  demo_device_test.dart          both demo devices through a real Session: encrypted pairing, PIN, lockout, reboot, refused psk after a reset, system pages, OTA, widget coverage, nothing left running
+  demo_app_test.dart             seven taps, restart, Remove, locked and fixed-project builds, both devices opened in the app
+  demo_media_test.dart           bed plan and camera frames over the loopback server, image and stream widgets drawing them
+  screenshots_test.dart          store and landing page screenshots: the real app with the demo devices on a fixed clock and seed, PNGs with ESPFACE_SCREENSHOTS=1 or ESPFACE_PROMO_SHOTS=1
   integration/fake_device_test.dart   real WsTransport against the fake device (env-gated)
   integration/hardening_test.dart     drop-every, slow-ui, huge-ui, max-clients, flaky-auth against fake devices with knobs (env-gated per knob)
 ```

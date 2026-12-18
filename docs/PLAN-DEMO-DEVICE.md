@@ -1,6 +1,11 @@
 # Plan: demo devices inside the app
 
-Status: decided on 2026-12-16, not started. This note fixes the behaviour and the limits. How to build it is up to the session that picks it up.
+Status: built on 2026-12-17 in `apps/mobile/lib/features/demo/`, first shipped in app 1.3.1. This note fixed the behaviour and the limits before the work; what follows is the plan as decided. Where the build differs:
+
+- The device ids are `de3000000001` (greenhouse) and `de3000000002` (boiler), not `demo_green`. The schema wants `^[0-9a-f]{6,12}$` in `hello`, and twelve hex digits cannot collide with firmware's six.
+- The boiler's pump switch is two columns wide instead of one. At one column the app has no room for its label.
+- Toasts are held back while a device makes up for the time it was not open, so opening one does not show old alarms.
+- How the app describes it is in `apps/mobile/README.md` ("Demo devices").
 
 ## Goal
 

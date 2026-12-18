@@ -125,11 +125,27 @@ For official F-Droid later: the same yml becomes the base of a `fdroiddata` merg
 `fastlane/metadata/android/en-US/` holds `title.txt`, `short_description.txt` (≤ 80), `full_description.txt`, `changelogs/`, `images/icon.png` (512), `images/featureGraphic.png` (1024×500) and `images/phoneScreenshots/` (1080×1920). F-Droid and Play read the same layout.
 
 - Icons: `assets/icon/*.svg` → `scripts/icons.sh` (Alpine + rsvg in Docker, then `flutter_launcher_icons`) writes the Android legacy + adaptive + monochrome icons, the iOS set, the store icon and the feature graphic.
-- Screenshots: `test/screenshots_test.dart` runs the real app against a scripted device (the fake device's demo UI) and writes PNGs when asked:
+- Screenshots: `test/screenshots_test.dart` runs the real app with its own demo devices (seven taps on the app name, see below) next to a few invented list entries, and writes PNGs when asked. Clock and random seed are fixed, so a run without a change in the app rewrites the same bytes:
 
 ```sh
 scripts/screenshots.sh     # runs the test with ESPFACE_SCREENSHOTS=1, then strips alpha
+scripts/promo-shots.sh     # the same scenes in both themes for the landing page, promo/images/phone-*.jpg
 ```
+
+## Review notes (Play and App Store, every submission)
+
+The app needs a device, and reviewers have none. It carries two simulated ones behind a hidden gesture. Apple rejects hidden features that the notes do not disclose, so paste this into the notes of **every** submission: App Store Connect → App Review Information → Notes, and Play Console → App content → App access ("All or some functionality is restricted" → add instructions; no username or password).
+
+> espFace is a remote control for ESP32 microcontroller boards that run the open-source espFace library. Without such a board the device list stays empty. For review the app contains two simulated devices:
+>
+> 1. Open the app. On the start page, tap the title "espFace" at the top seven times. From the fourth tap on a message counts down.
+> 2. Two devices appear under "Demo": "Demo greenhouse" and "Demo boiler". Tap one to connect.
+> 3. Everything in them is simulated inside the app, so anything can be pressed. "Demo greenhouse" shows every control the app has; its page "Try it" triggers dialogs, messages and a connection loss of ten seconds. The gear icon opens the device's system page (WiFi, firmware update, PIN, reboot), which also acts on simulated data only.
+> 4. To remove a device, open the menu next to it and choose Remove.
+>
+> The simulated devices need no network, no account and no permission. The demo adds no content or features beyond what a real device shows. The permissions the app asks for elsewhere (local network, Bluetooth, camera for QR codes) are only used to find and reach real devices.
+
+The same text, shortened, serves closed-test testers; the user guide has it under "Demo devices" (`docs/site/guide/app.md`).
 
 Privacy policy: <https://espface.manzari.dev/docs/guide/privacy> (`docs/site/guide/privacy.md`).
 
@@ -176,7 +192,7 @@ Needs the owner's Play developer account. First upload:
 
    Codemagic signs every bundle with `espface_release_key`, so that keystore has to be the upload key Play expects: the release key, unless you register a separate upload key and give Codemagic that one instead.
 3. **Upload the first bundle by hand**: Google's API cannot upload to an app that has never had a build. Build it with `scripts/flutter.sh build appbundle --release` (versionCode 10) and upload `app-release.aab` to the internal testing track. Every later bundle comes from `android-release`.
-4. Store listing: texts and images from `fastlane/metadata/android/en-US/`, category Tools, contact mail@manzari.dev, privacy policy URL above.
+4. Store listing: texts and images from `fastlane/metadata/android/en-US/`, category Tools, contact mail@manzari.dev, privacy policy URL above. App access: the text under "Review notes" above.
 5. App content: privacy policy URL, no ads, target audience 18+ (technical tool, not for children), content rating questionnaire (no user-generated content shared, no violence: rated Everyone), news app no, government app no, financial features none, health none.
 6. Data safety:
    - Does the app collect or share user data? **No.**
@@ -206,7 +222,7 @@ Checklist. Codemagic builds, signs and uploads, so only the steps that say so ne
    - Checked without a Mac by `scripts/oscrypto-test.sh`: the Swift source, built for Linux against swift-crypto, passes the vectors of `protocol/enc/vectors.json` and the whole test suite, also against the fake device. Not checked there: Apple's implementation behind the same API and the packaging by CocoaPods. The first TestFlight build shows both (step 4).
    - Should the iOS build ever get the Dart primitives back, the key must be `true` again; with France among the territories Apple then wants the French encryption declaration (ANSSI) and its code as `ITSEncryptionExportComplianceCode`.
    - The U.S. rules also apply to the upload itself. Apple leaves it to the developer to decide whether the Export Administration Regulations need more than that; the source being public matters there. Not checked by a lawyer.
-   - Review notes: explain that the app needs an espFace device; offer the fake device (`tools/fake-device`, docs "Fake device") or a demo video.
+   - Review notes: the text under "Review notes" above, which tells the reviewer how to get the two demo devices. It replaces the fake device and a demo video; neither is needed.
 8. Submit for review in App Store Connect; `ios-release` never submits a build itself.
 
 ## Decisions for the owner

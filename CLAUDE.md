@@ -58,6 +58,7 @@ web/scripts/promo-shots.sh                                # promo/images/web-*.j
 
 Notes on testing:
 - Firmware native tests live in one file, `firmware/test/test_core/test_main.cpp`, and run as one Unity suite. A new test needs a `RUN_TEST` line in `main`. The suite writes every D→C message to `firmware/test_output/d2c.jsonl`. CI then checks that file against the schema with `cd protocol && node test/validate.mjs --d2c ../firmware/test_output/d2c.jsonl`.
+- `test/demo_device_test.dart` writes every D→C message of the app's demo devices to `apps/mobile/test_output/demo-d2c.jsonl`; CI checks it with the same `validate.mjs --d2c`.
 - Flutter integration tests skip unless their env var is set: `ESPFACE_FAKE_WS`, plus one var per knob in `ESPFACE_FAKE_WS_{DROP,SLOW,HUGE,BUSY,FLAKY,NOENC,REQENC}`. Plain `flutter test` stays offline.
 - Web Vitest reads `../protocol` (schema and vectors). The web hardening test starts `tools/fake-device` in-process, which is why `ws` is aliased in `vite.config.ts`.
 - BLE, USB, and SPP radios have no CI coverage. Their transports are tested against fakes.
@@ -70,7 +71,7 @@ Notes on testing:
 1. `protocol/PROTOCOL.md` (§5.2 lists the widget types), the schema, and the vectors.
 2. Firmware: builder in `src/ui/Ui.h`, README table, `docs/site/scripts/api-notes.json`.
 3. Web: component in `src/widgets/` plus the registry in `src/widgets/index.tsx`.
-4. Mobile: widget plus `lib/features/render/widgets/registry.dart`.
+4. Mobile: widget plus `lib/features/render/widgets/registry.dart`, and the type on a page of the demo greenhouse (`lib/features/demo/greenhouse.dart`); `test/demo_device_test.dart` fails while it is missing there.
 5. Fake device: `src/demo-ui.mjs`.
 6. Home Assistant: `custom_components/espface/client/` (codec, models) and the widget-to-entity mapping in `entity.py` (`widget_specs`).
 
@@ -103,6 +104,7 @@ Firmware constraints:
 - Home Assistant: `custom_components/espface/client/session.py` follows web `session.ts` (same state machine and backoff). Nothing under `client/` imports `homeassistant`; a test enforces it. It sends `client:"hub"` and `{"t":"page","all":true}`. It never answers a `dlg` on its own; only the `espface.answer_dialog` action does. Log history replayed on connect must not fire events. The update entity is disabled by default and contacts GitHub only once enabled. The widget prop `ha` (PROTOCOL.md §5.1) is the sketch's hint for the entity mapping; drawing clients ignore it.
 - Encrypted channel (PROTOCOL.md §8): web `proto/enc.ts`, mobile `core/proto/enc.dart` and Home Assistant `client/enc.py` implement the same handshake and record rules and are tested against `protocol/enc/vectors.json`; firmware has them in `util/Crypto` and `proto/Enc`. All three clients choose the method the same way (token and a remembered "this device encrypts" flag → `psk`, else `nn`) and stop instead of falling back when a device that encrypted before answers in plaintext. Keep them identical.
 - The app's primitives differ by platform: `core/proto/primitives_dart.dart` everywhere but iOS, and on iOS only CryptoKit through `packages/espface_oscrypto` (Swift, `dart:ffi`) with no Dart fallback. The iOS build passes `--dart-define=ESPFACE_OS_CRYPTO=true`, which keeps the Dart primitives out of the binary; `ITSAppUsesNonExemptEncryption = false` in `Info.plist` depends on that. Nothing in `lib/` may reference `DartPrimitives` outside `enc.dart`.
+- Demo devices: `apps/mobile/lib/features/demo/` holds two simulated devices that seven taps on the app name add to the list. `demo_device.dart` is a device-side protocol implementation in Dart and follows `tools/fake-device/src/index.mjs` (hello, key exchange, auth and lockout, page filter, `sys`, OTA); the boiler copies the Boiler page of `demo-ui.mjs`. They sit behind `Transport` (`TransportKind.demo`), always encrypt, and keep state in `DemoHost`, outside session and transport. Nothing may run once the last session closes: no timer, no socket. Session, codec, store and widgets must not learn about the demo.
 - Icons: `web/src/icons.json` is the shared icon subset. `npm run icons` regenerates `src/icons-paths.ts`, and `web/test/icons.test.ts` checks that mobile `lib/features/render/icons.dart` maps exactly the same names.
 
 **Generated, committed files** (regenerate them; do not hand-edit):
@@ -111,7 +113,8 @@ Firmware constraints:
 - `protocol/enc/vectors.json`: run `node protocol/enc/gen.mjs`. It uses the fake device's `src/enc.mjs`, the reference implementation of the encrypted channel; `npm test` in `protocol/` fails when the file is stale.
 - `docs/site/public/widgets/*`: run `web/scripts/widget-shots.sh`.
 - Mobile store screenshots and icons: `apps/mobile/scripts/{screenshots,icons}.sh`.
-- `promo/images/{phone,web}-*.jpg`: run the two `promo-shots.sh` scripts. `test/screenshots_test.dart` serves both the store set and the promo set.
+- `promo/images/{phone,web}-*.jpg`: run the two `promo-shots.sh` scripts. `test/screenshots_test.dart` serves both the store set and the promo set. Both come from the app's demo devices on a fixed clock and seed, so a run without a change in the app rewrites the same bytes.
+- `apps/mobile/assets/demo/*`: the bed plan and camera frames of the demo greenhouse, drawn by `apps/mobile/scripts/demo-art.sh`.
 - `promo/engine/`: a copy of the apppage engine (`git.hauptstadt.monster/manzari/apppage`). Change the engine there and copy it again; the page's own content is everything else in `promo/`.
 
 The docs build also generates gitignored files: `reference/*.md` from `Face.h`, `Ui.h`, and the firmware README; `protocol/index.md`; and `guide/icons-list.md`.

@@ -25,6 +25,21 @@ Saved devices are grouped by the project name the sketch sets with `face.setProj
 - **Manual**: enter `host[:port]`.
 - **USB OTG and Bluetooth Classic** (Android only): list available serial adapters and paired SPP devices.
 
+## Demo devices
+
+The app can play two devices itself, for trying it without an ESP32. Tap the name "espFace" at the top of the start page seven times. Two devices appear under "Demo": "Demo greenhouse" and "Demo boiler". Tap one to connect. Everything in them is simulated, so you can press anything.
+
+- **Demo greenhouse** shows every widget type on four pages: Climate, Beds, Schedule and "Try it". "Try it" has buttons for dialogs, toasts, a widget that changes colour, hides or is disabled, and a connection loss of ten seconds.
+- **Demo boiler** is a small dashboard, the size of a typical sketch.
+
+Both speak the real protocol over an encrypted connection, inside the app. Their system pages work on invented data: WiFi scan and join, reboot, firmware update by URL or file (nothing is downloaded and the file is discarded), PIN and revoke. After you set a PIN, the next connect asks for it, and five wrong PINs lock the device for a minute.
+
+Nothing leaves the phone, except the map tiles of the `map` widget. The list shows "Simulated" where an address would be, and the connection is labelled "Demo".
+
+The state of a demo device lives in memory. It starts over when the app restarts and when you remove the entry. If you set a PIN and forget it, remove the device and tap seven times again. To remove one, open the menu next to it and choose Remove.
+
+White-label builds with a locked device list or a fixed project have no demo devices.
+
 ## Pairing
 
 If the device has a PIN, the app shows a PIN dialog on first connect and stores the session token in secure storage. Later connections resume without a prompt. A lockout dialog shows a live countdown.
