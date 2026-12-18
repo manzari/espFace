@@ -17,7 +17,7 @@ Android versionCodes are derived in `android/app/build.gradle.kts`:
 | `arm64-v8a` APK | build × 10 + 2 | 12 |
 | `x86_64` APK | build × 10 + 3 | 13 |
 
-Because the build number has no 4 and the ABI digit is 0 to 3, no code ever contains a 4. Flutter's own split scheme (`abi × 1000 + build`, x86_64 = 4xxx) is overridden; 32-bit x86 is not built by Flutter any more, so there is no fourth ABI. arm64 > armv7 so 64-bit devices that accept both get the arm64 APK. Released: `1.0.0+1` (10..13) and `1.2.0+2` (20..23); there was no app release 1.1.0, which changed nothing in the app. Next releases: `1.3.0+3` (30..33), `1.5.0+5` (50..53), and so on.
+Because the build number has no 4 and the ABI digit is 0 to 3, no code ever contains a 4. Flutter's own split scheme (`abi × 1000 + build`, x86_64 = 4xxx) is overridden; 32-bit x86 is not built by Flutter any more, so there is no fourth ABI. arm64 > armv7 so 64-bit devices that accept both get the arm64 APK. Released: `1.0.0+1` (10..13), `1.2.0+2` (20..23) and `1.3.1+3` (30..33). There was no app release 1.1.0, which changed nothing in the app, and 1.3.1 is a release of the app alone, with the library still at 1.2.0. Next build numbers: 5 (50..53), 6 (60..63), and so on.
 
 Changelogs live in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`; F-Droid looks them up per APK, so each release needs four files (build×10 .. build×10+3) with the same text.
 
@@ -105,7 +105,7 @@ Every release:
 
 ```sh
 FDROID=~/Workspace/DevOps/fdroidrepo
-V=1.2.0
+V=1.3.1
 cd apps/mobile
 mkdir -p $FDROID/metadata/dev.manzari.espface/en-US/changelogs
 cp fastlane/metadata/android/en-US/changelogs/*.txt $FDROID/metadata/dev.manzari.espface/en-US/changelogs/

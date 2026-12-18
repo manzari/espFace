@@ -11,6 +11,8 @@ the mobile app's store notes in `apps/mobile/`.
 ## [Unreleased]
 
 ### Mobile app
+- Version 1.3.1, build 3 (Android versionCodes 30 to 33), an app-only release: firmware, web renderer, fake device and
+  Home Assistant integration stay at 1.2.0.
 - Demo devices. Seven taps on the app name on the start page add "Demo greenhouse" and "Demo boiler" under "Demo".
   The app plays both itself: they speak protocol v1 over the encrypted channel behind the `Transport` interface,
   so session, codec, store and widgets run the same code as with hardware. The greenhouse shows every widget

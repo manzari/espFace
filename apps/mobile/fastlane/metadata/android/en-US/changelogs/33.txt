@@ -1,0 +1,3 @@
+* Demo devices for trying the app without an ESP32: tap the name "espFace" at the top of the start page seven times, and "Demo greenhouse" and "Demo boiler" appear under "Demo"
+* Both are simulated inside the app, with every widget type, dialogs, firmware update, PIN pairing and a connection loss to try out. Nothing leaves the phone
+* To remove one, open the menu next to it and choose Remove
